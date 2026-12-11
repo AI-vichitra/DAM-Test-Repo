@@ -68,14 +68,17 @@ if (existsSync(nuxtDir)) {
 
 const nuxtCli = fileURLToPath(new URL('../node_modules/nuxt/bin/nuxt.mjs', import.meta.url));
 
-const superAdminEmail = process.env.SUPERADMIN_EMAIL || "superadmin@dam.local";
-const superAdminPassword = process.env.SUPERADMIN_PASSWORD || "SuperAdmin@12345";
-const superAdminSessionPassword =
-  process.env.SUPERADMIN_SESSION_PASSWORD || "local-superadmin-session-password-32";
+const superAdminEmail = process.env.SUPERADMIN_EMAIL;
+const superAdminPassword = process.env.SUPERADMIN_PASSWORD;
+const superAdminSessionPassword = process.env.SUPERADMIN_SESSION_PASSWORD;
 
 console.log('[dev-local] Main portal: http://127.0.0.1:3000/ or http://localhost:3000/');
 console.log('[dev-local] Super Admin portal: http://127.0.0.1:3000/superadmin/login');
-console.log(`[dev-local] Super Admin email: ${superAdminEmail}`);
+if (superAdminEmail && superAdminPassword) {
+  console.log(`[dev-local] Super Admin email: ${superAdminEmail}`);
+} else {
+  console.warn('[dev-local] SUPERADMIN_EMAIL or SUPERADMIN_PASSWORD is not set in .env; Super Admin login is disabled.');
+}
 
 const child = spawn(process.execPath, [nuxtCli, "dev", "--host", "127.0.0.1", "--port", "3000"], {
   env: {
@@ -86,9 +89,9 @@ const child = spawn(process.execPath, [nuxtCli, "dev", "--host", "127.0.0.1", "-
     ...(process.env.DATABASE_URL
       ? { DATABASE_URL: process.env.DATABASE_URL }
       : { DATABASE_PATH: process.env.DATABASE_PATH || "./data/sqlite.db" }),
-    SUPERADMIN_EMAIL: superAdminEmail,
-    SUPERADMIN_PASSWORD: superAdminPassword,
-    SUPERADMIN_SESSION_PASSWORD: superAdminSessionPassword,
+    ...(superAdminEmail ? { SUPERADMIN_EMAIL: superAdminEmail } : {}),
+    ...(superAdminPassword ? { SUPERADMIN_PASSWORD: superAdminPassword } : {}),
+    ...(superAdminSessionPassword ? { SUPERADMIN_SESSION_PASSWORD: superAdminSessionPassword } : {}),
   },
   stdio: "inherit",
   shell: false,

@@ -105,7 +105,9 @@ const filteredDepartments = computed(() => {
 });
 
 const rootDepartments = computed(() => {
-  return filteredDepartments.value.filter((d) => !d.parentId);
+  return filteredDepartments.value.filter(
+    (d) => !d.parentId || !filteredDepartments.value.some((parent) => parent.id === d.parentId),
+  );
 });
 
 const getChildDepartments = (parentId: string) => {
@@ -113,8 +115,11 @@ const getChildDepartments = (parentId: string) => {
 };
 
 // Actions: Department CRUD
+const deptModalError = ref<string | null>(null);
+
 const openAddDeptModal = (parentId: string | null = null) => {
   editingDept.value = null;
+  deptModalError.value = null;
   deptForm.value = {
     name: "",
     parentId: parentId || ""
@@ -124,6 +129,7 @@ const openAddDeptModal = (parentId: string | null = null) => {
 
 const openEditDeptModal = (dept: any) => {
   editingDept.value = dept;
+  deptModalError.value = null;
   deptForm.value = {
     name: dept.name,
     parentId: dept.parentId || ""
@@ -132,8 +138,9 @@ const openEditDeptModal = (dept: any) => {
 };
 
 const saveDepartment = async () => {
-  if (!deptForm.value.name.trim()) return;
+  if (!deptForm.value.name.trim() || saving.value) return;
   saving.value = true;
+  deptModalError.value = null;
   try {
     let updatedList = [...departments.value];
     if (editingDept.value) {
@@ -162,9 +169,8 @@ const saveDepartment = async () => {
     await $fetch("/api/organizations/settings", {
       method: "PUT",
       body: {
-        name: orgName.value,
+        name: orgName.value?.trim() || undefined,
         departments: updatedList,
-        permissions: [] // keeps permissions intact
       }
     });
 
@@ -172,7 +178,9 @@ const saveDepartment = async () => {
     isDeptModalOpen.value = false;
     toast.add({ title: editingDept.value ? "Department updated!" : "Department created!", color: "success" });
   } catch (e: any) {
-    toast.add({ title: e?.data?.message || "Failed to save department", color: "error" });
+    const errMsg = e?.data?.message || e?.message || "Failed to save department";
+    deptModalError.value = errMsg;
+    toast.add({ title: errMsg, color: "error" });
   } finally {
     saving.value = false;
   }
@@ -284,7 +292,7 @@ onMounted(() => {
       <span class="text-sm text-[var(--dam-ink-muted)]">Building organizational tree graph...</span>
     </div>
 
-    <div v-else class="max-w-7xl mx-auto space-y-8">
+    <div v-else class="w-full space-y-8">
       <!-- Executive Summary Cards -->
       <section class="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div class="bg-[var(--dam-panel-solid)] border border-[var(--dam-line)] rounded-2xl p-5 shadow-sm hover:shadow-md transition">
@@ -762,7 +770,12 @@ onMounted(() => {
                 type="text"
                 placeholder="e.g. Creative & Design"
                 class="w-full rounded-xl border border-[var(--dam-line)] bg-[var(--dam-bg)] px-4 py-2.5 text-sm text-[var(--dam-ink)] focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                @keydown.enter.prevent="saveDepartment"
               />
+            </div>
+
+            <div v-if="deptModalError" class="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+              {{ deptModalError }}
             </div>
 
             <div>
@@ -856,7 +869,6 @@ onMounted(() => {
                 </label>
                 <input
                   id="dept-invite-email-input"
-                  v-v-model="inviteEmail"
                   v-model="inviteEmail"
                   type="email"
                   placeholder="manager@company.com"

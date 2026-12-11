@@ -1,4 +1,4 @@
-import { verifyBucket } from "~~/server/utils/permission";
+import { requireFileViewAccess, verifyBucket } from "~~/server/utils/permission";
 import { getFolder, getItemById, getBreadcrumb } from "~~/server/utils/db";
 import {
   getGDriveAccessToken,
@@ -26,9 +26,10 @@ export default defineEventHandler(async (event) => {
   let file: any = (await getItemById(id, user.organizationId)) || (await getFolder(id, user.organizationId));
 
   if (file && (file.bucketName === bucket.name || file.bucketName === "org" || file.bucketName === "gdrive")) {
+    await requireFileViewAccess(user, file.id);
     let breadcrumb: any[] = [];
     if (file.path) {
-      const fullCrumbs = await getBreadcrumb(file.bucketName || bucket.name, file.path);
+      const fullCrumbs = await getBreadcrumb(file.bucketName || bucket.name, file.path, user.organizationId);
       // Exclude the file itself from folder breadcrumb list if present
       breadcrumb = fullCrumbs.filter((item: any) => item.id !== file.id && item.name !== file.name);
     }

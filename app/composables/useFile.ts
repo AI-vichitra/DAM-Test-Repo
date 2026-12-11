@@ -4,11 +4,17 @@ export function useFile() {
   const file = useState<IFile | null>("file", () => null);
 
   const fetchFile = async () => {
+    const bucket = route.params.bucket as string | undefined;
+    const id = route.params.id as string | undefined;
+    if (!bucket || !id || !route.path.includes("/file/")) {
+      file.value = null;
+      return;
+    }
     if (loading.value) return;
     loading.value = true;
     try {
       const { data } = await useFetch<IFile>(
-        `/api/files/${route.params.bucket}/file/${route.params.id}`
+        `/api/files/${bucket}/file/${id}`
       );
       if (data.value && data.value.id) {
         file.value = data.value;

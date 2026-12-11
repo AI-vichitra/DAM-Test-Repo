@@ -192,14 +192,14 @@ const handleFileSelect = (event: Event) => {
     <div class="relative z-10 flex flex-wrap items-center justify-center gap-2" @click.stop>
       <button
         type="button"
-        class="dam-kicker rounded-full border border-primary-500/25 bg-primary-500/10 px-3 py-1 text-primary-500 transition-colors hover:bg-primary-500/20"
+        class="rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.14em] text-black transition-colors hover:bg-slate-100 cursor-pointer"
         @click="handleFileClick"
       >
         Upload files
       </button>
       <button
         type="button"
-        class="dam-kicker rounded-full border border-primary-500 bg-primary-500 px-3 py-1 text-white transition-colors hover:bg-primary-600"
+        class="rounded-full border border-blue-300 bg-blue-100 px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.14em] text-black transition-colors hover:bg-blue-200 cursor-pointer"
         @click="handleFolderClick"
       >
         Upload folder

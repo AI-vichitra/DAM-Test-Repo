@@ -211,7 +211,7 @@ const handleAction = async (userId: string, action: "approve" | "reject" | "remo
     description="Review pending access requests, approve organization members, and manage assigned roles and department scopes."
     icon="lucide:user-check"
   >
-    <div class="max-w-6xl mx-auto space-y-8">
+    <div class="w-full space-y-8">
       <!-- Executive Summary Cards -->
       <section class="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div class="bg-[var(--dam-panel-solid)] border border-[var(--dam-line)] rounded-2xl p-5 shadow-sm hover:shadow-md transition">

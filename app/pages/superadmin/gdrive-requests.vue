@@ -18,6 +18,7 @@ const handleAction = async (id: string, action: "approve" | "reject") => {
       color: action === "approve" ? "success" : "warning",
     });
     refresh();
+    refreshNuxtData("superadmin-stats");
   } catch (e: any) {
     toast.add({ title: e?.data?.message ?? "Error", color: "error" });
   } finally {

@@ -29,31 +29,11 @@ export default defineEventHandler(async (event) => {
     });
   }
 
-  // @ts-ignore
-  const role = user.role;
-  // @ts-ignore
-  const userDept = user.departmentId;
-  const file = await ensureFile(bucket.name, body.file.id);
+  const orgId = (user as any).organizationId || "org_default";
+  const file = await ensureFile(bucket.name, body.file.id, orgId);
   await requireFileDepartmentAccess(user, file.id);
 
-  if (role !== "admin") {
-    if (!userDept) {
-      throw createError({
-        status: 403,
-        message: "You must belong to a department to rename items.",
-      });
-    }
-
-    const fileDept = userDept;
-    if (fileDept !== userDept) {
-      throw createError({
-        status: 403,
-        message: "You can only rename items belonging to your own department.",
-      });
-    }
-  }
-
-  await renameItem(bucket.name, body.file.id, name);
-  const renamedFile = await ensureFile(bucket.name, body.file.id);
+  await renameItem(bucket.name, body.file.id, name, orgId);
+  const renamedFile = await ensureFile(bucket.name, body.file.id, orgId);
   return { status: "success", file: renamedFile };
 });

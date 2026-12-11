@@ -23,9 +23,12 @@ const { user } = useUserSession();
 const email = ref("");
 const selectedDept = ref("");
 const selectedRole = ref("team_member");
+const expiresInHours = ref(168);
 const loading = ref(false);
 const resultInviteUrl = ref("");
+const resultExpiresAt = ref("");
 const sentViaSmtp = ref(false);
+const smtpError = ref("");
 const step = ref<"form" | "success">("form");
 
 const availableRoles = computed(() => {
@@ -74,7 +77,14 @@ const sendInvite = async () => {
   }
   loading.value = true;
   try {
-    const res = await $fetch<{ success: boolean; inviteUrl: string; sentViaSmtp: boolean; message: string }>(
+    const res = await $fetch<{
+      success: boolean;
+      inviteUrl: string;
+      expiresAt?: string;
+      sentViaSmtp: boolean;
+      smtpError?: string;
+      message: string;
+    }>(
       "/api/organizations/invite",
       {
         method: "POST",
@@ -82,18 +92,21 @@ const sendInvite = async () => {
           email: email.value.trim(),
           departmentId: selectedDept.value || undefined,
           role: selectedRole.value,
+          expiresInHours: expiresInHours.value,
         },
       }
     );
     resultInviteUrl.value = res.inviteUrl;
+    resultExpiresAt.value = res.expiresAt || "";
     sentViaSmtp.value = res.sentViaSmtp;
+    smtpError.value = res.smtpError || "";
     step.value = "success";
     toast.add({
-      title: "Invitation Created!",
+      title: res.sentViaSmtp ? "Invitation Email Sent!" : "Invitation Link Created!",
       description: res.sentViaSmtp
         ? `Invitation email sent to ${email.value} via SMTP.`
-        : `Invitation created for ${email.value}.`,
-      color: "success",
+        : (res.smtpError || `Invitation created for ${email.value}.`),
+      color: res.sentViaSmtp ? "success" : "warning",
     });
   } catch (e: any) {
     toast.add({
@@ -117,8 +130,11 @@ const resetModal = () => {
   email.value = "";
   selectedDept.value = "";
   selectedRole.value = "team_member";
+  expiresInHours.value = 168;
   resultInviteUrl.value = "";
+  resultExpiresAt.value = "";
   sentViaSmtp.value = false;
+  smtpError.value = "";
   step.value = "form";
   open.value = false;
 };
@@ -224,6 +240,26 @@ const resetModal = () => {
                   The invited member will automatically receive this role when they accept the invitation.
                 </p>
               </div>
+
+              <div>
+                <label class="block text-xs font-semibold uppercase tracking-wider text-[var(--dam-muted)] mb-1.5">
+                  Invitation Link Expiration
+                </label>
+                <div class="relative">
+                  <Icon name="lucide:clock" class="absolute left-3.5 top-3.5 size-4 text-[var(--dam-muted)] pointer-events-none" />
+                  <select
+                    v-model.number="expiresInHours"
+                    class="w-full appearance-none rounded-xl border border-[var(--dam-line)] bg-[var(--dam-panel)] pl-10 pr-10 py-2.5 text-sm text-[var(--dam-ink)] outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all cursor-pointer shadow-xs"
+                  >
+                    <option :value="1" class="bg-[var(--dam-panel-solid)] text-[var(--dam-ink)]">1 Hour</option>
+                    <option :value="24" class="bg-[var(--dam-panel-solid)] text-[var(--dam-ink)]">24 Hours</option>
+                    <option :value="72" class="bg-[var(--dam-panel-solid)] text-[var(--dam-ink)]">3 Days</option>
+                    <option :value="168" class="bg-[var(--dam-panel-solid)] text-[var(--dam-ink)]">7 Days (Default)</option>
+                    <option :value="720" class="bg-[var(--dam-panel-solid)] text-[var(--dam-ink)]">30 Days</option>
+                  </select>
+                  <Icon name="lucide:chevron-down" class="absolute right-3.5 top-3.5 size-4 text-[var(--dam-muted)] pointer-events-none" />
+                </div>
+              </div>
             </div>
 
             <!-- Submit button -->
@@ -267,8 +303,11 @@ const resetModal = () => {
                   An invitation email was successfully sent over SMTP to <strong class="text-[var(--dam-ink)]">{{ email }}</strong>.
                 </span>
                 <span v-else>
-                  SMTP mail server is not configured, so no email was sent directly. Copy and send the link below to <strong class="text-[var(--dam-ink)]">{{ email }}</strong>:
+                  {{ smtpError || "SMTP mail server is not configured, so no email was sent directly." }} Share the link below with <strong class="text-[var(--dam-ink)]">{{ email }}</strong>:
                 </span>
+              </p>
+              <p v-if="resultExpiresAt" class="text-[11px] text-[var(--dam-muted)] mt-1">
+                Expires: <strong class="text-[var(--dam-ink)]">{{ new Date(resultExpiresAt).toLocaleString() }}</strong>
               </p>
             </div>
 
@@ -289,10 +328,18 @@ const resetModal = () => {
               </button>
             </div>
 
-            <div class="pt-2">
+            <div class="pt-2 flex items-center gap-2">
+              <a
+                v-if="!sentViaSmtp"
+                :href="`mailto:${email}?subject=${encodeURIComponent('Invitation to join DAM Workspace')}&body=${encodeURIComponent(`You have been invited to join our DAM Workspace.\n\nAccept here: ${resultInviteUrl}\n${resultExpiresAt ? `Expires: ${new Date(resultExpiresAt).toUTCString()}` : ''}`)}`"
+                class="flex-1 py-2.5 rounded-xl border border-[var(--dam-line)] bg-[var(--dam-panel)] hover:bg-[var(--dam-panel-raised)] text-[var(--dam-ink)] font-semibold text-xs transition-colors flex items-center justify-center gap-1.5"
+              >
+                <Icon name="lucide:mail" class="size-3.5" />
+                Open in Mail App
+              </a>
               <button
                 @click="resetModal"
-                class="w-full py-2.5 rounded-xl bg-primary-500 hover:bg-primary-600 text-white font-semibold text-xs transition-colors cursor-pointer"
+                class="flex-1 py-2.5 rounded-xl bg-primary-500 hover:bg-primary-600 text-white font-semibold text-xs transition-colors cursor-pointer"
               >
                 Done
               </button>

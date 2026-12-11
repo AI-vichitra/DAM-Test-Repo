@@ -4,39 +4,12 @@ useSeoMeta({
   title: "Sign In • Digital Asset Management",
 });
 
-const assetShowcase = [
-  {
-    title: "Brand Guidelines",
-    type: "DOCUMENT",
-    format: "PDF / DOCX",
-    icon: "lucide:file-text",
-    gradient: "from-indigo-900/60 via-indigo-950/40 to-black",
-    accent: "text-indigo-400",
-  },
-  {
-    title: "Cinematic Campaign",
-    type: "4K VIDEO",
-    format: "MP4 / PRORES",
-    icon: "lucide:video",
-    gradient: "from-purple-900/60 via-purple-950/40 to-black",
-    accent: "text-purple-400",
-  },
-  {
-    title: "Product Renders",
-    type: "3D & IMAGE",
-    format: "PNG / PSD",
-    icon: "lucide:image",
-    gradient: "from-blue-900/60 via-blue-950/40 to-black",
-    accent: "text-blue-400",
-  },
-  {
-    title: "Vector Intelligence",
-    type: "PINECONE RAG",
-    format: "EMBEDDINGS",
-    icon: "lucide:sparkles",
-    gradient: "from-violet-900/60 via-violet-950/40 to-black",
-    accent: "text-violet-400",
-  },
+const docTypes = [
+  { ext: "PDF", icon: "lucide:file-text", boxClass: "border-rose-500/35 bg-rose-500/15 text-rose-300" },
+  { ext: "DOCX", icon: "lucide:file-type-2", boxClass: "border-blue-500/35 bg-blue-500/15 text-blue-300" },
+  { ext: "PPTX", icon: "lucide:presentation", boxClass: "border-amber-500/35 bg-amber-500/15 text-amber-300" },
+  { ext: "XLSX", icon: "lucide:file-spreadsheet", boxClass: "border-emerald-500/35 bg-emerald-500/15 text-emerald-300" },
+  { ext: "TXT", icon: "lucide:file-code", boxClass: "border-violet-500/35 bg-violet-500/15 text-violet-300" },
 ];
 </script>
 
@@ -47,31 +20,10 @@ const assetShowcase = [
     <div class="pointer-events-none fixed bottom-0 right-0 w-[600px] h-[400px] bg-gradient-to-tl from-indigo-900/10 to-transparent blur-[140px] -z-10" />
 
     <!-- Top Navbar -->
-    <header class="w-full border-b border-white/5 bg-black/40 backdrop-blur-md px-6 py-4 sm:px-12 flex items-center justify-between z-20">
-      <div class="flex items-center gap-3">
-        <div class="size-8 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/30">
-          <UIcon name="lucide:database" class="size-4.5 text-white" />
-        </div>
-        <span class="font-bold text-lg tracking-tight text-white flex items-center gap-2">
-          DIGITAL ASSET MANAGEMENT
-          <span class="text-[10px] uppercase font-semibold tracking-wider text-indigo-400 border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 rounded-full">
-            DAM Workspace
-          </span>
-        </span>
-      </div>
-
-      <div class="flex items-center gap-4 text-xs">
-        <div class="hidden sm:flex items-center gap-2 text-zinc-400 border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 rounded-full">
-          <span class="size-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span>System Operational</span>
-          <span class="text-zinc-600">•</span>
-          <span class="text-zinc-300 font-medium">Pinecone RAG Active</span>
-        </div>
-      </div>
-    </header>
+    <GuestTopbar />
 
     <!-- Main Hero + Auth section -->
-    <main class="w-full max-w-7xl mx-auto px-6 sm:px-12 py-12 lg:py-16 grow flex items-center">
+    <main class="w-full max-w-7xl mx-auto px-6 sm:px-12 py-12 lg:py-16 grow flex flex-col justify-center gap-16 lg:gap-20">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-8 items-center w-full">
         <!-- Left Hero Content -->
         <div class="lg:col-span-7 flex flex-col gap-6 text-left">
@@ -90,51 +42,6 @@ const assetShowcase = [
           <p class="text-base sm:text-lg text-zinc-400 max-w-xl font-normal leading-relaxed">
             Centralized creative asset governance with instant semantic search, multi-format media ingestion, and isolated departmental permissions.
           </p>
-
-          <!-- Supported Media showcase cards -->
-          <div class="mt-4 pt-6 border-t border-zinc-800/80">
-            <div class="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-3 flex items-center gap-2">
-              <UIcon name="lucide:folder-tree" class="size-3.5 text-indigo-400" />
-              Supported Media & Intelligence
-            </div>
-
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div
-                v-for="(item, idx) in assetShowcase"
-                :key="idx"
-                class="group relative overflow-hidden rounded-xl border border-zinc-800/90 bg-[#0d0d12] p-3.5 transition-all duration-300 hover:border-indigo-500/40 hover:-translate-y-1"
-              >
-                <div class="flex items-center justify-between mb-2">
-                  <UIcon :name="item.icon" :class="['size-4.5', item.accent]" />
-                  <span class="text-[9px] font-bold uppercase tracking-wider text-zinc-400 bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 rounded">
-                    {{ item.type }}
-                  </span>
-                </div>
-                <div class="text-xs font-bold text-zinc-100 group-hover:text-white transition-colors truncate">
-                  {{ item.title }}
-                </div>
-                <div class="text-[10px] text-zinc-400 mt-0.5 font-mono truncate">
-                  {{ item.format }}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Quick Metrics Bar -->
-          <div class="flex items-center gap-6 pt-3 text-xs text-zinc-400 font-medium">
-            <div class="flex items-center gap-1.5">
-              <UIcon name="lucide:check-circle-2" class="size-4 text-indigo-400" />
-              <span>Departmental Scoping</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <UIcon name="lucide:check-circle-2" class="size-4 text-indigo-400" />
-              <span>Automatic Video/Image Thumbnails</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <UIcon name="lucide:check-circle-2" class="size-4 text-indigo-400" />
-              <span>Zero-Storage Cloud Workers</span>
-            </div>
-          </div>
         </div>
 
         <!-- Right Side: Auth Card -->
@@ -145,19 +52,126 @@ const assetShowcase = [
           />
         </div>
       </div>
+
+      <!-- Supported Media & Intelligence (full-width showcase pushed below hero) -->
+      <section class="w-full pt-10 border-t border-zinc-800/80">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
+          <div class="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-2">
+            <UIcon name="lucide:layers" class="size-4 text-indigo-400" />
+            Supported Media &amp; Intelligence
+          </div>
+          <span class="text-xs text-zinc-500">Documents, High-Res Photography, Motion &amp; Creative Assets</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <!-- Card 1: All Document Types Logos -->
+          <div class="group relative h-56 overflow-hidden rounded-2xl border border-zinc-800/90 bg-gradient-to-br from-slate-900/95 via-[#0d0d14] to-indigo-950/50 p-5 flex flex-col justify-between transition-all duration-300 hover:border-indigo-400/50 hover:-translate-y-1 hover:shadow-[0_14px_34px_rgba(99,102,241,0.2)]">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-300 bg-indigo-500/15 border border-indigo-500/30 px-2.5 py-0.5 rounded-full">
+                DOCS
+              </span>
+              <UIcon name="lucide:files" class="size-4.5 text-zinc-400 group-hover:text-indigo-300 transition-colors" />
+            </div>
+
+            <!-- Logo Grid for PDF, DOCX, PPTX, XLSX, TXT -->
+            <div class="grid grid-cols-3 gap-2 my-auto py-2">
+              <div
+                v-for="doc in docTypes"
+                :key="doc.ext"
+                :class="[
+                  'flex flex-col items-center justify-center rounded-xl border px-2 py-2.5 backdrop-blur-xs transition-transform duration-200 group-hover:scale-105',
+                  doc.boxClass,
+                ]"
+              >
+                <UIcon :name="doc.icon" class="size-4 mb-1" />
+                <span class="text-[9px] font-extrabold tracking-wide leading-none">{{ doc.ext }}</span>
+              </div>
+            </div>
+
+            <div>
+              <div class="text-sm font-bold text-white truncate">Documents</div>
+              <div class="text-[11px] text-zinc-400 font-mono truncate mt-0.5">PDF • DOCX • PPTX • XLSX</div>
+            </div>
+          </div>
+
+          <!-- Card 2: HD Natural Image 1 -->
+          <div class="group relative h-56 overflow-hidden rounded-2xl border border-zinc-800/90 bg-[#0d0d12] transition-all duration-300 hover:border-sky-400/50 hover:-translate-y-1 hover:shadow-[0_14px_34px_rgba(56,189,248,0.2)]">
+            <img
+              src="/showcase/natural-alpine.jpg"
+              alt="Alpine lake natural photography showcase"
+              class="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
+            />
+            <div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/30" />
+            <div class="relative z-10 h-full p-5 flex flex-col justify-between">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-white bg-black/55 backdrop-blur-md border border-white/15 px-2.5 py-0.5 rounded-full">
+                  IMAGE
+                </span>
+                <UIcon name="lucide:image" class="size-4.5 text-sky-300 drop-shadow" />
+              </div>
+              <div>
+                <div class="text-sm font-bold text-white truncate">High-Res Photos</div>
+                <div class="text-[11px] text-zinc-300 font-mono truncate mt-0.5">JPG • PNG • RAW</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3: Free HD Royalty-Free Video -->
+          <div class="group relative h-56 overflow-hidden rounded-2xl border border-zinc-800/90 bg-[#0d0d12] transition-all duration-300 hover:border-emerald-400/50 hover:-translate-y-1 hover:shadow-[0_14px_34px_rgba(16,185,129,0.2)]">
+            <video
+              src="/showcase/campaign-reel.mp4"
+              autoplay
+              loop
+              muted
+              playsinline
+              preload="auto"
+              class="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+            />
+            <div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/35" />
+            <div class="relative z-10 h-full p-5 flex flex-col justify-between">
+              <div class="flex items-center justify-between">
+                <span class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-white bg-black/55 backdrop-blur-md border border-white/15 px-2.5 py-0.5 rounded-full">
+                  <span class="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  VIDEO
+                </span>
+                <UIcon name="lucide:play-circle" class="size-4.5 text-emerald-300 drop-shadow" />
+              </div>
+              <div>
+                <div class="text-sm font-bold text-white truncate">HD Motion Reels</div>
+                <div class="text-[11px] text-zinc-300 font-mono truncate mt-0.5">MP4 • MOV • 4K</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 4: HD Natural Image 2 -->
+          <div class="group relative h-56 overflow-hidden rounded-2xl border border-zinc-800/90 bg-[#0d0d12] transition-all duration-300 hover:border-amber-400/50 hover:-translate-y-1 hover:shadow-[0_14px_34px_rgba(251,191,36,0.18)]">
+            <img
+              src="/showcase/natural-coastal.jpg"
+              alt="Coastal sunset natural photography showcase"
+              class="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
+            />
+            <div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/30" />
+            <div class="relative z-10 h-full p-5 flex flex-col justify-between">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-white bg-black/55 backdrop-blur-md border border-white/15 px-2.5 py-0.5 rounded-full">
+                  CREATIVE
+                </span>
+                <UIcon name="lucide:camera" class="size-4.5 text-amber-300 drop-shadow" />
+              </div>
+              <div>
+                <div class="text-sm font-bold text-white truncate">Studio Visuals</div>
+                <div class="text-[11px] text-zinc-300 font-mono truncate mt-0.5">WEBP • PSD • SVG</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
 
     <!-- Clean Footer -->
-    <footer class="w-full border-t border-white/5 py-6 px-6 sm:px-12 text-center text-xs text-zinc-400 flex flex-col sm:flex-row items-center justify-between gap-3">
+    <footer class="w-full border-t border-white/5 py-6 px-6 sm:px-12 text-center text-xs text-zinc-400 flex items-center justify-center">
       <div>
         © 2026 Digital Asset Management (DAM). All rights reserved.
-      </div>
-      <div class="flex items-center gap-6 text-zinc-400">
-        <span>Pinecone Index Connected</span>
-        <span>•</span>
-        <span>AES-256 Storage</span>
-        <span>•</span>
-        <span>GDrive & Local Buckets</span>
       </div>
     </footer>
   </div>

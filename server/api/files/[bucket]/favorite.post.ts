@@ -1,8 +1,8 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { files } from "~~/server/database/schema";
 import { ensureFile, setFavorite, unsetFavorite } from "~~/server/utils/db";
 import { useDrizzle } from "~~/server/utils/drizzle";
-import { verifyBucket } from "~~/server/utils/permission";
+import { requireFileViewAccess, verifyBucket } from "~~/server/utils/permission";
 
 type FavoriteAssetInput = {
   id?: string;
@@ -46,9 +46,15 @@ export default defineEventHandler(async (event) => {
     typeof fileInput === "object" &&
     (fileInput.storageProvider === "gdrive" || fileInput.bucketName === "gdrive");
 
+  const orgId = (user as any).organizationId || bucket.organizationId || "org_default";
+
   if (isDriveAsset && body.add) {
     const db = useDrizzle();
-    const [existing] = await db.select().from(files).where(eq(files.id, fileId)).limit(1);
+    const [existing] = await db
+      .select()
+      .from(files)
+      .where(and(eq(files.id, fileId), eq(files.organizationId, orgId)))
+      .limit(1);
     const now = new Date();
     const metadata = {
       source: "google-drive",
@@ -67,7 +73,7 @@ export default defineEventHandler(async (event) => {
       parentId: "root",
       bucketName: bucket.name,
       userId,
-      organizationId: (user as any).organizationId || bucket.organizationId || "org_default",
+      organizationId: orgId,
       updatedAt: now,
     };
 
@@ -77,11 +83,12 @@ export default defineEventHandler(async (event) => {
         createdAt: fileInput.createdAt ? new Date(fileInput.createdAt) : now,
       });
     } else if ((existing.assetMetadata as any)?.source === "google-drive") {
-      await db.update(files).set(values).where(eq(files.id, fileId));
+      await db.update(files).set(values).where(and(eq(files.id, fileId), eq(files.organizationId, orgId)));
     }
   }
 
-  await ensureFile(bucket.name, fileId);
+  const file = await ensureFile(bucket.name, fileId, orgId);
+  await requireFileViewAccess(user, file.id);
   if (body.add) await setFavorite(userId, fileId);
   else await unsetFavorite(userId, fileId);
 

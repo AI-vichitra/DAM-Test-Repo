@@ -2,7 +2,7 @@ import { ensureFile, setVisibility } from "~~/server/utils/db";
 import { requireFileDepartmentAccess, verifyBucket } from "~~/server/utils/permission";
 import { useDrizzle } from "~~/server/utils/drizzle";
 import { files } from "~~/server/database/schema";
-import { eq, or } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { getGDriveAccessToken, getGDriveItem } from "~~/server/utils/gdrive";
 
 export default defineEventHandler(async (event) => {
@@ -17,17 +17,21 @@ export default defineEventHandler(async (event) => {
   }
 
   const db = useDrizzle();
+  const orgId = (user as any).organizationId || "org_default";
   const fileId = String(body.id).trim();
   const targetVisibility = String(body.visibility);
 
-  // 1. Locate file in database by ID, path, or storagePath
+  // 1. Locate file in database by ID, path, or storagePath within caller's organization
   let [fileRecord] = await db
     .select()
     .from(files)
-    .where(or(
-      eq(files.id, fileId),
-      eq(files.path, fileId),
-      eq(files.storagePath, fileId),
+    .where(and(
+      eq(files.organizationId, orgId),
+      or(
+        eq(files.id, fileId),
+        eq(files.path, fileId),
+        eq(files.storagePath, fileId),
+      ),
     ))
     .limit(1);
 
@@ -87,7 +91,7 @@ export default defineEventHandler(async (event) => {
       deletedAt: null,
       updatedAt: new Date(),
     })
-    .where(eq(files.id, fileRecord.id));
+    .where(and(eq(files.id, fileRecord.id), eq(files.organizationId, orgId)));
 
   return { status: "success", file: fileRecord.id, visibility: targetVisibility };
 });

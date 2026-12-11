@@ -1,11 +1,47 @@
 <script setup lang="ts">
+import { computed, ref } from "vue";
 import { parsePublicBooleanFlag } from "~~/shared/utils/public-feature-flags";
 
 const { auth } = useAppConfig();
 const runtimeConfig = useRuntimeConfig();
+const { loggedIn, user, clear } = useUserSession();
+const avatarError = ref(false);
+
 const enableGDriveStorage = computed(() =>
   parsePublicBooleanFlag(runtimeConfig.public.enableGDriveStorage),
 );
+
+const approvalStatus = computed(() => (user.value as any)?.approvalStatus as string | undefined);
+const organizationId = computed(() => (user.value as any)?.organizationId as string | null | undefined);
+const organizationStatus = computed(() => (user.value as any)?.organizationStatus as string | undefined);
+
+const primaryAction = computed(() => {
+  if (organizationStatus.value === "suspended") {
+    return { label: "Organization Suspended Details", to: "/auth/suspended", icon: "lucide:alert-circle" };
+  }
+  if (approvalStatus.value === "pending_org") {
+    return { label: "View Organization Request", to: "/auth/org-pending", icon: "lucide:clock" };
+  }
+  if (approvalStatus.value === "pending") {
+    return { label: "View Approval Status", to: "/auth/pending", icon: "lucide:hourglass" };
+  }
+  if (approvalStatus.value === "active" && organizationId.value) {
+    return { label: "Enter Workspace", to: "/", icon: "lucide:arrow-right" };
+  }
+  return { label: "Continue to Organization Setup", to: "/auth/complete-profile", icon: "lucide:building-2" };
+});
+
+const userInitials = computed(() => {
+  const name = ((user.value as any)?.name || (user.value as any)?.email || "U").trim();
+  const parts = name.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return name.slice(0, 2).toUpperCase();
+});
+
+const handleSignOut = async () => {
+  await clear();
+};
+
 defineProps<{
   title?: string;
   description?: string;
@@ -34,7 +70,57 @@ defineProps<{
           </p>
         </div>
 
-        <div class="flex flex-col gap-4">
+        <div v-if="loggedIn && user" class="flex flex-col gap-4">
+          <!-- Connected Account Summary -->
+          <div class="flex items-center gap-3.5 rounded-xl border border-zinc-800 bg-zinc-900/80 p-3.5">
+            <img
+              v-if="(user as any).avatar && !avatarError"
+              :src="(user as any).avatar"
+              :alt="(user as any).name || 'Profile'"
+              referrerpolicy="no-referrer"
+              class="size-11 rounded-full object-cover border border-white/15 shrink-0"
+              @error="avatarError = true"
+            />
+            <span
+              v-else
+              class="size-11 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-sm font-bold text-white shrink-0"
+            >
+              {{ userInitials }}
+            </span>
+            <div class="min-w-0 flex-1">
+              <p class="text-sm font-bold text-white truncate">{{ (user as any).name || 'Signed In User' }}</p>
+              <p class="text-xs text-zinc-400 truncate">{{ (user as any).email }}</p>
+            </div>
+          </div>
+
+          <NuxtLink
+            :to="primaryAction.to"
+            class="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-500/25 transition-all"
+          >
+            <span>{{ primaryAction.label }}</span>
+            <Icon :name="primaryAction.icon" class="size-4" />
+          </NuxtLink>
+
+          <div class="flex items-center justify-between gap-3 pt-1">
+            <a
+              href="/api/auth/google?prompt=select_account"
+              class="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/70 hover:bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-300 transition-colors"
+            >
+              <Icon name="lucide:refresh-cw" class="size-3.5" />
+              <span>Switch Account</span>
+            </a>
+            <button
+              type="button"
+              @click="handleSignOut"
+              class="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/70 hover:border-red-500/30 hover:bg-red-500/10 hover:text-red-300 px-3.5 py-2 text-xs font-medium text-zinc-400 transition-colors cursor-pointer"
+            >
+              <Icon name="lucide:log-out" class="size-3.5" />
+              <span>Sign out</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-else class="flex flex-col gap-4">
           <!-- OAuth Login -->
           <div class="flex flex-col gap-2.5">
             <AuthButton
@@ -59,15 +145,6 @@ defineProps<{
               </a>
             </template>
           </div>
-        </div>
-
-        <!-- Security footer tag -->
-        <div class="pt-2 border-t border-zinc-800/60 flex items-center justify-between text-[11px] text-zinc-500">
-          <span class="flex items-center gap-1">
-            <UIcon name="lucide:shield-check" class="size-3.5 text-indigo-400" />
-            Department Isolation
-          </span>
-          <span>Pinecone Vector RAG</span>
         </div>
       </div>
     </div>

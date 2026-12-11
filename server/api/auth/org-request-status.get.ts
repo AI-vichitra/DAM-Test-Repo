@@ -1,7 +1,7 @@
 import { getVerifiedUser } from "~~/server/utils/permission";
 import { useDrizzle } from "~~/server/utils/drizzle";
 import { organizationRequests } from "~~/server/database/schema";
-import { eq } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 
 export default defineEventHandler(async (event) => {
   const user = await getVerifiedUser(event);
@@ -11,6 +11,7 @@ export default defineEventHandler(async (event) => {
     .select()
     .from(organizationRequests)
     .where(eq(organizationRequests.userId, user.id))
+    .orderBy(desc(organizationRequests.createdAt))
     .limit(1);
 
   return {

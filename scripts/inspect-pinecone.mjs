@@ -1,5 +1,38 @@
-const apiKey = "pcsk_5pbuA5_NLiLmPrTUVeMybS6c1cYUEwk6eH8AwKGBkueVgUZpHdwJcnsXumGv1XHg2dMXEW";
-const host = "https://cograg-oubkmcx.svc.aped-4627-b74a.pinecone.io";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const projectRoot = fileURLToPath(new URL("..", import.meta.url));
+
+function loadDotEnv(fileName) {
+  const filePath = resolve(projectRoot, fileName);
+  if (!existsSync(filePath)) return;
+  for (const line of readFileSync(filePath, "utf8").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let value = trimmed.slice(eq + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[key] === undefined) process.env[key] = value;
+  }
+}
+
+loadDotEnv(".env");
+loadDotEnv(".env.local");
+
+const apiKey = process.env.PINECONE_API_KEY;
+const rawHost = process.env.PINECONE_INDEX_HOST;
+
+if (!apiKey || !rawHost) {
+  console.error("Missing PINECONE_API_KEY or PINECONE_INDEX_HOST in environment or .env.");
+  process.exit(1);
+}
+
+const host = rawHost.startsWith("http") ? rawHost.replace(/\/+$/, "") : `https://${rawHost.replace(/\/+$/, "")}`;
 
 async function inspect() {
   console.log("=== PINECONE INDEX INSPECTOR ===");

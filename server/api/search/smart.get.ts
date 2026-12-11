@@ -149,14 +149,24 @@ export default defineEventHandler(async (event) => {
   const cleanQuery = q.trim();
   const orgId = (user as any).organizationId || "org_default";
   const deptId = (user as any).departmentId || null;
+  const accessibleDepts: string[] = Array.isArray((user as any).accessibleDepartmentIds)
+    ? (user as any).accessibleDepartmentIds
+    : (deptId ? [deptId] : []);
   const userId = (user as any).id;
   const userRole = (user as any).role || "user";
+  const isAdminUser = userRole === "admin" || userRole === "superadmin";
   const bucketName = bucket || "org";
 
   // Build department permission filter for Pinecone (Admins & Superadmins see all org vectors)
   const pineconeFilter: Record<string, any> = {};
-  if (deptId && userRole !== "admin" && userRole !== "superadmin") {
-    pineconeFilter.department_id = { "$eq": deptId };
+  if (!isAdminUser) {
+    if (accessibleDepts.length === 1) {
+      pineconeFilter.department_id = { "$eq": accessibleDepts[0] };
+    } else if (accessibleDepts.length > 1) {
+      pineconeFilter.department_id = { "$in": accessibleDepts };
+    } else if (deptId) {
+      pineconeFilter.department_id = { "$eq": deptId };
+    }
   }
 
   // 1. Keyword DB search: search clean query and distinct query words
@@ -177,7 +187,9 @@ export default defineEventHandler(async (event) => {
   const [allDbResults, allDeptResults, embedding] = await Promise.all([
     Promise.all(
       // Search for each term individually — union results
-      searchTerms.map(term => searchFiles(bucketName, term, orgId, userId, userRole).catch(() => [] as any[]))
+      searchTerms.map(term =>
+        searchFiles(bucketName, term, orgId, userId, userRole, accessibleDepts).catch(() => [] as any[])
+      )
     ),
     // Also search org_departments table by name for matching departments/clients
     useDrizzle()
@@ -226,17 +238,30 @@ export default defineEventHandler(async (event) => {
     .map((f) => {
       const lowerName = f.name.toLowerCase();
       const lowerQuery = cleanQuery.toLowerCase();
+      const metadataBlob = JSON.stringify({
+        tags: f.tags || null,
+        customMetadata: f.customMetadata || null,
+        assetMetadata: f.assetMetadata || null,
+      }).toLowerCase();
       const isExactMatch = lowerName === lowerQuery;
       const isPrefixMatch = lowerName.startsWith(lowerQuery);
       const isContainsMatch = lowerName.includes(lowerQuery);
       const isWordMatch = rawWords.some((w) => lowerName.includes(w));
+      const isMetadataMatch = metadataBlob.includes(lowerQuery) || rawWords.some((w) => metadataBlob.includes(w));
       const isFolder = f.type === "folder" || f.contentType === "folder";
 
-      let score = 0.6; // Default score for path-only matches
+      let score = 0.65; // Path-only match
       if (isExactMatch) score = 1.0;
       else if (isPrefixMatch) score = 0.95;
       else if (isContainsMatch) score = 0.90;
       else if (isWordMatch) score = 0.85;
+      else if (isMetadataMatch) score = 0.80;
+
+      const metaSummary =
+        (f.assetMetadata as any)?.summary ||
+        (f.assetMetadata as any)?.aiSummary ||
+        (f.assetMetadata as any)?.description ||
+        undefined;
 
       return {
         id: f.id,
@@ -250,12 +275,15 @@ export default defineEventHandler(async (event) => {
         size: f.size ?? undefined,
         createdAt: f.createdAt?.toISOString?.() ?? undefined,
         score,
+        snippet: !isContainsMatch && metaSummary ? formatSnippet(String(metaSummary)) : undefined,
         source: "keyword" as const,
       };
     });
 
-  // Include virtual department matching folders if not already in results
+  // Include virtual department matching folders if user is authorized for them
+  const allowedDeptSet = new Set(accessibleDepts);
   for (const dept of allDeptResults) {
+    if (!isAdminUser && !allowedDeptSet.has(dept.id)) continue;
     const existingIdx = results.findIndex(r => r.id === dept.id || r.id === dept.folderId);
     if (existingIdx === -1) {
       results.push({

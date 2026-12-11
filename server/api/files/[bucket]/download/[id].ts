@@ -1,4 +1,4 @@
-import { requireFileDepartmentAccess, verifyBucket } from "~~/server/utils/permission";
+import { requireFileViewAccess, verifyBucket } from "~~/server/utils/permission";
 import { getFolder, getItemById } from "~~/server/utils/db";
 import { localBlob } from "~~/server/utils/localBlob";
 
@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
     // @ts-ignore
     const item = (await getItemById(id, user.organizationId)) || (await getFolder(id, user.organizationId));
     if (item && (item.bucketName === bucket.name || item.bucketName === "org")) {
-      await requireFileDepartmentAccess(user, item.id);
+      await requireFileViewAccess(user, item.id);
       if (isInline) {
         setHeader(
           event,

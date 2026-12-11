@@ -1,30 +1,36 @@
-import { eq, and, gt } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { deptInvites, organizations, orgDepartments } from "~~/server/database/schema";
 import { useDrizzle } from "~~/server/utils/drizzle";
 
 export default defineEventHandler(async (event) => {
   const token = getRouterParam(event, "token");
   if (!token) {
-    throw createError({ status: 400, message: "Token is required." });
+    throw createError({ statusCode: 400, message: "Token is required." });
   }
 
   const db = useDrizzle();
   const [invite] = await db
     .select()
     .from(deptInvites)
-    .where(and(eq(deptInvites.token, token), eq(deptInvites.status, "pending")));
+    .where(eq(deptInvites.token, token));
 
   if (!invite) {
-    throw createError({ status: 404, message: "Invitation not found or already accepted." });
+    throw createError({ statusCode: 404, message: "Invitation not found." });
   }
 
-  if (new Date(invite.expiresAt).getTime() < Date.now()) {
-    // Mark as expired
-    await db
-      .update(deptInvites)
-      .set({ status: "expired" })
-      .where(eq(deptInvites.id, invite.id));
-    throw createError({ status: 400, message: "Invitation link has expired." });
+  if (invite.status === "accepted") {
+    throw createError({ statusCode: 400, message: "This invitation has already been accepted." });
+  }
+
+  const expiresAtMs = new Date(invite.expiresAt).getTime();
+  if (invite.status === "expired" || !Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) {
+    if (invite.status !== "expired") {
+      await db
+        .update(deptInvites)
+        .set({ status: "expired" })
+        .where(eq(deptInvites.id, invite.id));
+    }
+    throw createError({ statusCode: 410, message: "Invitation link has expired." });
   }
 
   // Get department name and org name
@@ -57,5 +63,6 @@ export default defineEventHandler(async (event) => {
     roleLabel: ROLE_LABELS[role] || "Team Member",
     orgName: org?.name || "Organization",
     deptName: dept?.name || (invite.departmentId === "global" ? "All Departments" : "Department"),
+    expiresAt: new Date(expiresAtMs).toISOString(),
   };
 });

@@ -1,8 +1,24 @@
-export default defineNuxtRouteMiddleware((to) => {
+export default defineNuxtRouteMiddleware(async (to) => {
   const { loggedIn, user, fetch: fetchSession } = useUserSession();
 
+  // Auto-detect & accept pending invitation for signed-in users visiting complete-profile
+  if (
+    to.path.startsWith("/auth/complete-profile") &&
+    loggedIn.value &&
+    (!user.value?.organizationId || (user.value as any)?.approvalStatus === "needs_profile")
+  ) {
+    try {
+      const autoRes = await $fetch<{ accepted?: boolean }>("/api/auth/auto-accept-invite", { method: "POST" });
+      if (autoRes?.accepted) {
+        await fetchSession();
+        return navigateTo("/");
+      }
+    } catch {}
+    return;
+  }
+
   // Public routes: auth pages + superadmin (handled by its own middleware)
-  const publicRoutes = ["/auth/signin", "/auth/select-storage", "/auth/complete-profile", "/auth/pending", "/auth/org-pending", "/auth/suspended", "/superadmin", "/admin/gdrive-setup"];
+  const publicRoutes = ["/auth/signin", "/auth/invite", "/auth/select-storage", "/auth/complete-profile", "/auth/pending", "/auth/org-pending", "/auth/suspended", "/superadmin", "/admin/gdrive-setup"];
   if (publicRoutes.some((r) => to.path.startsWith(r))) return;
 
   if (!loggedIn.value) {
@@ -37,7 +53,17 @@ export default defineNuxtRouteMiddleware((to) => {
     return navigateTo("/admin/gdrive-setup");
   }
 
-  const approvalStatus = (user.value as any)?.approvalStatus;
+  let approvalStatus = (user.value as any)?.approvalStatus;
+
+  if (approvalStatus === "needs_profile" || !user.value?.organizationId) {
+    try {
+      const autoRes = await $fetch<{ accepted?: boolean }>("/api/auth/auto-accept-invite", { method: "POST" });
+      if (autoRes?.accepted) {
+        await fetchSession();
+        approvalStatus = (user.value as any)?.approvalStatus;
+      }
+    } catch {}
+  }
 
   if (approvalStatus === "needs_profile") {
     return navigateTo("/auth/complete-profile");

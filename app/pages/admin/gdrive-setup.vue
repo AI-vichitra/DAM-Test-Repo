@@ -116,7 +116,9 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-slate-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8 text-white font-sans selection:bg-indigo-500 selection:text-white">
+  <div class="min-h-screen bg-slate-950 flex flex-col text-white font-sans selection:bg-indigo-500 selection:text-white">
+    <GuestTopbar />
+    <div class="flex-1 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
     <div class="sm:mx-auto sm:w-full sm:max-w-2xl text-center">
       <div class="inline-flex items-center justify-center p-3 bg-indigo-600/10 rounded-2xl border border-indigo-500/20 mb-6 animate-pulse">
         <span class="i-lucide-hard-drive text-indigo-400 text-3xl"></span>
@@ -255,6 +257,7 @@ onMounted(() => {
         </div>
 
       </div>
+    </div>
     </div>
   </div>
 </template>

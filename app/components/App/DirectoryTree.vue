@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { useDebounceFn } from "@vueuse/core";
-import { useAside } from "~/composables/useAside";
+import { useBucket } from "~/composables/useBucket";
 import { useRole } from "~/composables/useRole";
 import { replaceDirectoryBranch } from "~~/shared/utils/folder-upload-target";
 import { loadAllDirectoryPages } from "~~/shared/utils/directory-pagination";
 
 const route = useRoute();
-const { orgType } = useRole();
-const bucketName = computed(() => (route.params.bucket as string) || "org");
-const storageLabel = computed(() => orgType.value === "gdrive" ? "Organization Google Drive" : "Local development storage");
+const { orgType, isAdmin, isDeptHead, canApproveUsers, canEditNomenclature } = useRole();
+const { bucket } = useBucket();
+const bucketName = computed(() => (route.params.bucket as string) || bucket.value?.name || "org");
 
-// We only show the tree if we have a bucket
-const isVisible = computed(() => !!route.params.bucket);
+// Show sidebar across bucket views as well as admin & dept-head pages
+const isVisible = computed(() => !!route.params.bucket || route.path.startsWith("/admin") || route.path.startsWith("/dept-head"));
 
 const files = ref<any[]>([]);
 const loading = ref(false);
@@ -76,26 +76,20 @@ onBeforeUnmount(() => {
     directoryPollTimer = null;
   }
   stopSidebarResize();
-  stopSegmentResize();
 });
-const { aside } = useAside();
 const sidebarRef = ref<HTMLElement | null>(null);
 const sidebarWidth = useState<number>("dam-sidebar-width", () => 272);
-const libraryHeight = useState<number>("dam-sidebar-library-height", () => 180);
-const storageHeight = useState<number>("dam-sidebar-storage-height", () => 60);
-const libraryOpen = useState<boolean>("dam-sidebar-library-open", () => true);
 const foldersOpen = useState<boolean>("dam-sidebar-folders-open", () => true);
-const storageOpen = useState<boolean>("dam-sidebar-storage-open", () => true);
+
+const hasGovernanceAccess = computed(
+  () => isAdmin.value || isDeptHead.value || canApproveUsers.value || canEditNomenclature.value,
+);
+
+const isGovernanceActive = computed(
+  () => route.path.startsWith("/admin") || route.path.startsWith("/dept-head"),
+);
 const SIDEBAR_PREFERENCES_KEY = "dam-sidebar-preferences";
 const clampSidebarWidth = (value: number) => Math.min(720, Math.max(232, value));
-type SidebarSegment = "library" | "storage";
-const resizingSegment = ref<SidebarSegment | null>(null);
-const segmentResizeStart = reactive({ y: 0, height: 0 });
-const clampLibraryHeight = (value: number) => {
-  const availableHeight = sidebarRef.value?.clientHeight || 760;
-  return Math.min(Math.max(150, availableHeight - 220), Math.max(96, value));
-};
-const clampStorageHeight = (value: number) => Math.min(160, Math.max(56, value));
 
 const stopSidebarResize = () => {
   if (!import.meta.client) return;
@@ -118,52 +112,13 @@ const resetSidebarWidth = () => {
   sidebarWidth.value = 272;
 };
 
-const resizeSegment = (event: PointerEvent) => {
-  const delta = event.clientY - segmentResizeStart.y;
-  if (resizingSegment.value === "library") {
-    libraryHeight.value = clampLibraryHeight(segmentResizeStart.height + delta);
-  } else if (resizingSegment.value === "storage") {
-    storageHeight.value = clampStorageHeight(segmentResizeStart.height - delta);
-  }
-};
-const stopSegmentResize = () => {
-  if (!import.meta.client) return;
-  resizingSegment.value = null;
-  document.removeEventListener("pointermove", resizeSegment);
-  document.removeEventListener("pointerup", stopSegmentResize);
-  document.body.style.cursor = "";
-  document.body.style.userSelect = "";
-};
-const startSegmentResize = (segment: SidebarSegment, event: PointerEvent) => {
-  event.preventDefault();
-  event.stopPropagation();
-  resizingSegment.value = segment;
-  segmentResizeStart.y = event.clientY;
-  segmentResizeStart.height = segment === "library" ? libraryHeight.value : storageHeight.value;
-  document.body.style.cursor = "row-resize";
-  document.body.style.userSelect = "none";
-  document.addEventListener("pointermove", resizeSegment);
-  document.addEventListener("pointerup", stopSegmentResize);
-};
-const resetSegmentHeight = (segment: SidebarSegment) => {
-  if (segment === "library") {
-    libraryHeight.value = 342;
-  } else {
-    storageHeight.value = 60;
-  }
-};
-
 onMounted(() => {
   const stored = localStorage.getItem(SIDEBAR_PREFERENCES_KEY);
   if (!stored) return;
   try {
     const preferences = JSON.parse(stored);
     sidebarWidth.value = clampSidebarWidth(Number(preferences.width) || 272);
-    libraryHeight.value = clampLibraryHeight(Number(preferences.libraryHeight) || 342);
-    storageHeight.value = clampStorageHeight(Number(preferences.storageHeight) || 60);
-    libraryOpen.value = preferences.libraryOpen ?? true;
     foldersOpen.value = preferences.foldersOpen ?? true;
-    storageOpen.value = preferences.storageOpen ?? true;
   } catch {
     localStorage.removeItem(SIDEBAR_PREFERENCES_KEY);
   }
@@ -173,20 +128,11 @@ const persistSidebarPreferences = useDebounceFn(() => {
   if (!import.meta.client) return;
   localStorage.setItem(SIDEBAR_PREFERENCES_KEY, JSON.stringify({
     width: sidebarWidth.value,
-    libraryHeight: libraryHeight.value,
-    storageHeight: storageHeight.value,
-    libraryOpen: libraryOpen.value,
     foldersOpen: foldersOpen.value,
-    storageOpen: storageOpen.value,
   }));
 }, 120);
 
-watch([sidebarWidth, libraryHeight, storageHeight, libraryOpen, foldersOpen, storageOpen], persistSidebarPreferences);
-
-onBeforeUnmount(() => {
-  stopSidebarResize();
-  stopSegmentResize();
-});
+watch([sidebarWidth, foldersOpen], persistSidebarPreferences);
 const libraryLinks = computed(() => [
   { label: "All assets", icon: "lucide:layout-grid", to: `/${bucketName.value}` },
   { label: "Recent", icon: "lucide:clock-3", to: `/${bucketName.value}/recent` },
@@ -224,68 +170,60 @@ const displayTreeFiles = computed(() => {
   <aside
     v-if="isVisible"
     ref="sidebarRef"
-    :class="[
-      'dam-glass dam-workspace-sidebar fixed bottom-0 left-0 top-0 z-10 hidden flex-col border-r border-[var(--dam-line)] pb-8 shadow-[var(--dam-shadow-soft)] sm:flex',
-      aside ? 'pt-48' : 'pt-36'
-    ]"
+    class="dam-glass dam-workspace-sidebar fixed bottom-0 left-0 top-0 z-10 hidden flex-col overflow-hidden border-r border-[var(--dam-line)] pt-20 pb-2 shadow-[var(--dam-shadow-soft)] sm:flex"
     :style="{ width: `${sidebarWidth}px` }"
   >
-    <section
-      class="flex shrink-0 flex-col overflow-hidden border-b border-[var(--dam-line)] p-3"
-      :style="libraryOpen ? { height: `${libraryHeight}px` } : undefined"
-    >
-      <button type="button" :class="['flex w-full items-center justify-between rounded-lg px-2 py-1 text-left hover:bg-[var(--dam-panel-raised)]', libraryOpen && 'mb-2']" aria-controls="dam-library-section" :aria-expanded="libraryOpen" @click="libraryOpen = !libraryOpen">
+    <!-- Fixed Library Section (no scrollbar) -->
+    <section class="shrink-0 border-b border-[var(--dam-line)] px-3 py-2.5">
+      <div class="mb-1.5 flex items-center justify-between px-2 py-0.5">
         <span class="dam-kicker">Library</span>
-        <span class="flex items-center gap-1.5 text-primary-500"><UIcon name="lucide:library-big" class="size-3.5" /><UIcon :name="libraryOpen ? 'lucide:chevron-up' : 'lucide:chevron-down'" class="size-3.5" /></span>
-      </button>
-      <nav v-show="libraryOpen" id="dam-library-section" class="grid min-h-0 grow grid-cols-1 content-start gap-1 overflow-y-auto pr-1">
+        <UIcon name="lucide:library-big" class="size-3.5 text-primary-500" />
+      </div>
+      <nav id="dam-library-section" class="grid grid-cols-1 gap-0.5">
         <NuxtLink
           v-for="link in libraryLinks"
           :key="link.label"
           :to="link.to"
           :class="[
-            'group flex min-w-0 items-center gap-3 rounded-xl border px-2.5 py-2.5 text-left text-sm font-medium transition duration-200 hover:translate-x-0.5 hover:border-[var(--dam-line)] hover:bg-[var(--dam-panel-raised)] hover:text-[var(--dam-ink)]',
+            'group flex min-w-0 items-center gap-2.5 rounded-xl border px-2.5 py-1.5 text-left text-[13px] font-medium transition duration-150 hover:border-[var(--dam-line)] hover:bg-[var(--dam-panel-raised)] hover:text-[var(--dam-ink)]',
             isLibraryLinkActive(link.to)
-              ? 'border-primary-500/35 bg-primary-500/10 text-primary-500'
+              ? 'border-primary-500/35 bg-primary-500/10 text-primary-500 font-semibold'
               : 'border-transparent text-[var(--dam-muted)]',
           ]"
           :aria-current="isLibraryLinkActive(link.to) ? 'page' : undefined"
         >
-          <span :class="['flex size-7 shrink-0 items-center justify-center rounded-lg transition', isLibraryLinkActive(link.to) ? 'bg-primary-500 text-white shadow-lg shadow-primary-500/20' : 'bg-[var(--dam-panel-raised)] text-[var(--dam-muted)] group-hover:text-primary-500']"><UIcon :name="link.icon" class="size-3.5" /></span>
+          <span :class="['flex size-6 shrink-0 items-center justify-center rounded-lg transition', isLibraryLinkActive(link.to) ? 'bg-primary-500 text-white shadow-sm shadow-primary-500/20' : 'bg-[var(--dam-panel-raised)] text-[var(--dam-muted)] group-hover:text-primary-500']"><UIcon :name="link.icon" class="size-3.5" /></span>
           <span class="truncate">{{ link.label }}</span>
+        </NuxtLink>
+        <NuxtLink
+          v-if="hasGovernanceAccess"
+          to="/admin/governance"
+          :class="[
+            'group flex min-w-0 items-center gap-2.5 rounded-xl border px-2.5 py-1.5 text-left text-[13px] font-medium transition duration-150 hover:border-[var(--dam-line)] hover:bg-[var(--dam-panel-raised)] hover:text-[var(--dam-ink)]',
+            isGovernanceActive
+              ? 'border-primary-500/35 bg-primary-500/10 text-primary-500 font-semibold'
+              : 'border-transparent text-[var(--dam-muted)]',
+          ]"
+          :aria-current="isGovernanceActive ? 'page' : undefined"
+        >
+          <span :class="['flex size-6 shrink-0 items-center justify-center rounded-lg transition', isGovernanceActive ? 'bg-primary-500 text-white shadow-sm shadow-primary-500/20' : 'bg-[var(--dam-panel-raised)] text-[var(--dam-muted)] group-hover:text-primary-500']"><UIcon name="lucide:shield-cog" class="size-3.5" /></span>
+          <span class="truncate">Governance &amp; Admin</span>
         </NuxtLink>
       </nav>
     </section>
 
-    <button
-      v-if="libraryOpen"
-      type="button"
-      :class="[
-        'group relative h-2 shrink-0 cursor-row-resize touch-none border-0 bg-transparent',
-        resizingSegment === 'library' && 'bg-primary-500/10',
-      ]"
-      aria-label="Resize Library and Folders sections"
-      title="Drag to resize Library - Double-click to reset"
-      @pointerdown="startSegmentResize('library', $event)"
-      @dblclick="resetSegmentHeight('library')"
-    >
-      <span :class="['absolute inset-x-3 top-1/2 h-px -translate-y-1/2 transition-colors', resizingSegment === 'library' ? 'bg-primary-500' : 'bg-transparent group-hover:bg-primary-500 group-focus-visible:bg-primary-500']" />
-      <span class="absolute left-1/2 top-1/2 flex h-3.5 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-transparent bg-[var(--dam-panel-solid)] opacity-0 shadow-sm transition group-hover:border-primary-500/40 group-hover:opacity-100 group-focus-visible:opacity-100">
-        <UIcon name="lucide:grip-horizontal" class="size-3 text-primary-500" />
-      </span>
-    </button>
-
-    <section :class="['flex min-h-0 flex-col overflow-hidden', foldersOpen ? 'grow' : 'shrink-0']">
-      <div class="flex items-center justify-between border-b border-[var(--dam-line)] px-3 py-2.5">
+    <!-- Scrollable Folders & Files Section -->
+    <section :class="['flex min-h-0 flex-col overflow-hidden', foldersOpen ? 'flex-1' : 'shrink-0']">
+      <div class="flex shrink-0 items-center justify-between border-b border-[var(--dam-line)] px-3 py-2.5">
         <button type="button" class="flex min-w-0 grow items-center gap-2 rounded-lg px-1 py-1 text-left hover:bg-[var(--dam-panel-raised)]" aria-controls="dam-folders-section" :aria-expanded="foldersOpen" @click="foldersOpen = !foldersOpen">
           <UIcon :name="foldersOpen ? 'lucide:chevron-down' : 'lucide:chevron-right'" class="size-3.5 shrink-0 text-[var(--dam-muted)]" />
-          <span><span class="dam-kicker block">Folders & Files ({{ sortedFiles.length }})</span><span class="mt-0.5 block text-[11px] text-[var(--dam-muted)]">Browse your workspace</span></span>
+          <span><span class="dam-kicker block">Folders &amp; Files</span><span class="mt-0.5 block text-[11px] text-[var(--dam-muted)]">Browse your workspace</span></span>
         </button>
         <NewFile compact size="xs" parentId="root" @click.stop />
       </div>
 
       <!-- Quick Filter Tabs for Sidebar Tree -->
-      <div v-show="foldersOpen && sortedFiles.length > 0" class="flex items-center gap-1 border-b border-[var(--dam-line)] bg-[var(--dam-panel-raised)]/40 px-2 py-1 text-[11px]">
+      <div v-show="foldersOpen && sortedFiles.length > 0" class="flex shrink-0 items-center gap-1 border-b border-[var(--dam-line)] bg-[var(--dam-panel-raised)]/40 px-2 py-1.5 text-[11px]">
         <button
           type="button"
           :class="[
@@ -296,7 +234,7 @@ const displayTreeFiles = computed(() => {
           ]"
           @click="treeFilterTab = 'all'"
         >
-          All ({{ sortedFiles.length }})
+          All
         </button>
         <button
           v-if="treeFolders.length > 0"
@@ -309,7 +247,7 @@ const displayTreeFiles = computed(() => {
           ]"
           @click="treeFilterTab = 'folders'"
         >
-          Folders ({{ treeFolders.length }})
+          Folders
         </button>
         <button
           v-if="treeFiles.length > 0"
@@ -322,11 +260,11 @@ const displayTreeFiles = computed(() => {
           ]"
           @click="treeFilterTab = 'files'"
         >
-          Files ({{ treeFiles.length }})
+          Files
         </button>
       </div>
 
-      <div v-show="foldersOpen" id="dam-folders-section" class="min-h-0 grow overflow-x-auto overflow-y-auto p-2">
+      <div v-show="foldersOpen" id="dam-folders-section" class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-2">
         <AppDirectoryNode
           v-for="file in displayTreeFiles"
           :key="file.id"
@@ -348,39 +286,6 @@ const displayTreeFiles = computed(() => {
       </div>
     </section>
 
-    <button
-      v-if="storageOpen"
-      type="button"
-      :class="[
-        'group relative h-2 shrink-0 cursor-row-resize touch-none border-0 bg-transparent',
-        resizingSegment === 'storage' && 'bg-primary-500/10',
-      ]"
-      aria-label="Resize Folders and Storage sections"
-      title="Drag to resize Storage - Double-click to reset"
-      @pointerdown="startSegmentResize('storage', $event)"
-      @dblclick="resetSegmentHeight('storage')"
-    >
-      <span :class="['absolute inset-x-3 top-1/2 h-px -translate-y-1/2 transition-colors', resizingSegment === 'storage' ? 'bg-primary-500' : 'bg-transparent group-hover:bg-primary-500 group-focus-visible:bg-primary-500']" />
-      <span class="absolute left-1/2 top-1/2 flex h-3.5 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-transparent bg-[var(--dam-panel-solid)] opacity-0 shadow-sm transition group-hover:border-primary-500/40 group-hover:opacity-100 group-focus-visible:opacity-100">
-        <UIcon name="lucide:grip-horizontal" class="size-3 text-primary-500" />
-      </span>
-    </button>
-
-    <section
-      class="shrink-0 overflow-y-auto px-3 py-1.5"
-      :style="storageOpen ? { height: `${storageHeight}px` } : undefined"
-    >
-      <div class="h-full min-h-11 rounded-xl border border-[var(--dam-line)] bg-[var(--dam-panel-raised)] shadow-[var(--dam-shadow-soft)]">
-        <button type="button" class="flex h-full w-full items-center gap-2 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[var(--dam-panel-hover)]" aria-controls="dam-storage-section" :aria-expanded="storageOpen" @click="storageOpen = !storageOpen">
-          <span class="relative flex size-2"><span class="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-50" /><span class="relative inline-flex size-2 rounded-full bg-emerald-500" /></span>
-          <span class="min-w-0 grow">
-            <span class="block truncate text-xs font-semibold text-[var(--dam-ink)]">Storage ready</span>
-            <span v-show="storageOpen" id="dam-storage-section" class="mt-0.5 block truncate text-[9px] font-medium uppercase tracking-[0.12em] text-[var(--dam-muted)]">{{ storageLabel }}</span>
-          </span>
-          <UIcon :name="storageOpen ? 'lucide:chevron-down' : 'lucide:chevron-right'" class="size-3.5 text-[var(--dam-muted)]" />
-        </button>
-      </div>
-    </section>
     <button
       type="button"
       class="group absolute bottom-0 right-0 top-0 w-2 cursor-col-resize touch-none border-0 bg-transparent"

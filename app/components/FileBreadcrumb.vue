@@ -203,39 +203,36 @@ const breadcrumbs = computed<BreadcrumbSegment[]>(() => {
     return items;
   }
 
-  // Case 2: Admin routes
-  if (route.path.startsWith("/admin")) {
+  // Case 2: Admin & Dept-Head Governance routes
+  if (route.path.startsWith("/admin") || route.path.startsWith("/dept-head")) {
+    const isHub = route.path === "/admin/governance";
     items.push({
-      label: "Admin",
-      href: route.path === "/admin" ? undefined : "/admin",
-      icon: "lucide:shield",
-      isCurrent: route.path === "/admin",
+      label: "Governance & Admin",
+      href: isHub ? undefined : "/admin/governance",
+      icon: "lucide:shield-cog",
+      isCurrent: isHub,
     });
 
-    if (route.path.includes("/departments")) {
-      items.push({ label: "Departments", icon: "lucide:network", isCurrent: true });
+    if (route.path === "/admin" || route.path === "/admin/") {
+      items.push({ label: "User Approvals", icon: "lucide:users", isCurrent: true });
+    } else if (route.path.includes("/access-control")) {
+      items.push({ label: "User Access Control", icon: "lucide:shield-alert", isCurrent: true });
+    } else if (route.path.includes("/dlq")) {
+      items.push({ label: "Failed Jobs (DLQ)", icon: "lucide:alert-octagon", isCurrent: true });
+    } else if (route.path.includes("/departments")) {
+      items.push({ label: "Department Hierarchy", icon: "lucide:network", isCurrent: true });
     } else if (route.path.includes("/nomenclature")) {
-      items.push({ label: "Nomenclature Rules", icon: "lucide:file-code", isCurrent: true });
+      items.push({ label: "Nomenclature Rules", icon: "lucide:tag", isCurrent: true });
     } else if (route.path.includes("/template-folders")) {
       items.push({ label: "Client Folders", icon: "lucide:briefcase", isCurrent: true });
     } else if (route.path.includes("/settings")) {
-      items.push({ label: "Settings", icon: "lucide:settings", isCurrent: true });
+      items.push({ label: "Org Settings & Access", icon: "lucide:settings", isCurrent: true });
+    } else if (route.path.includes("/gdrive-requests")) {
+      items.push({ label: "Google Drive Requests", icon: "lucide:cloud", isCurrent: true });
     } else if (route.path.includes("/gdrive-setup")) {
       items.push({ label: "Google Drive Setup", icon: "lucide:hard-drive", isCurrent: true });
-    }
-    return items;
-  }
-
-  // Case 3: Dept-Head routes
-  if (route.path.startsWith("/dept-head")) {
-    items.push({
-      label: "Department",
-      href: route.path === "/dept-head" ? undefined : "/dept-head",
-      icon: "lucide:building",
-      isCurrent: route.path === "/dept-head",
-    });
-    if (route.path.includes("/permissions")) {
-      items.push({ label: "Permissions", icon: "lucide:key", isCurrent: true });
+    } else if (route.path.startsWith("/dept-head")) {
+      items.push({ label: "Department Dashboard", icon: "lucide:layout-dashboard", isCurrent: true });
     }
     return items;
   }
@@ -294,7 +291,7 @@ const breadcrumbs = computed<BreadcrumbSegment[]>(() => {
         <UIcon
           v-if="item.icon"
           :name="item.icon"
-          class="size-4 shrink-0 text-neutral-400 group-hover:text-[#ff5733] transition-colors"
+          class="size-4 shrink-0 text-neutral-400 group-hover:text-primary-500 transition-colors"
         />
         <span class="truncate max-w-[180px] sm:max-w-[300px]">{{ item.label }}</span>
       </NuxtLink>
@@ -310,7 +307,7 @@ const breadcrumbs = computed<BreadcrumbSegment[]>(() => {
           :name="item.icon"
           :class="[
             'size-4 shrink-0',
-            item.isFile ? 'text-[#ff5733]' : 'text-neutral-500 dark:text-neutral-400',
+            item.isFile ? 'text-primary-500' : 'text-neutral-500 dark:text-neutral-400',
           ]"
         />
         <span class="truncate max-w-[220px] sm:max-w-[360px]">{{ item.label }}</span>

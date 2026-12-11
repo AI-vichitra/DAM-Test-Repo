@@ -1,4 +1,4 @@
-import { eq, and, gt, sql } from "drizzle-orm";
+import { eq, and, desc, sql } from "drizzle-orm";
 import { deptInvites, organizations, orgDepartments } from "~~/server/database/schema";
 import { useDrizzle } from "~~/server/utils/drizzle";
 import { getVerifiedUser } from "~~/server/utils/permission";
@@ -10,18 +10,33 @@ export default defineEventHandler(async (event) => {
   const db = useDrizzle();
   const normalizedEmail = user.email.trim().toLowerCase();
 
-  const [invite] = await db
+  const pendingInvites = await db
     .select()
     .from(deptInvites)
     .where(
       and(
         sql`LOWER(${deptInvites.email}) = ${normalizedEmail}`,
-        eq(deptInvites.status, "pending"),
-        gt(deptInvites.expiresAt, new Date())
+        eq(deptInvites.status, "pending")
       )
     )
-    .orderBy(deptInvites.createdAt)
-    .limit(1);
+    .orderBy(desc(deptInvites.createdAt));
+
+  const now = Date.now();
+  let invite: (typeof pendingInvites)[number] | undefined;
+  for (const candidate of pendingInvites) {
+    const exp = new Date(candidate.expiresAt).getTime();
+    if (!Number.isFinite(exp) || exp <= now) {
+      await db
+        .update(deptInvites)
+        .set({ status: "expired" })
+        .where(eq(deptInvites.id, candidate.id))
+        .catch(() => {});
+      continue;
+    }
+    if (!invite) {
+      invite = candidate;
+    }
+  }
 
   if (!invite) return null;
 

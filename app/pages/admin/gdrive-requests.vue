@@ -35,7 +35,7 @@ const processRequest = async (id: string, action: "approve" | "reject") => {
 </script>
 
 <template>
-  <div class="max-w-4xl mx-auto space-y-6 p-4">
+  <div class="w-full space-y-6">
     <div>
       <h1 class="text-2xl font-semibold text-neutral-900 dark:text-white">Google Drive Hosting Requests</h1>
       <p class="text-neutral-500 text-sm mt-1">

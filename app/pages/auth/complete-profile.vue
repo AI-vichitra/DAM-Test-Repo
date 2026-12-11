@@ -9,12 +9,10 @@ const route = useRoute();
 const loading = ref(false);
 const error = ref("");
 
-const orgAction = ref<"join" | "create">("join");
+const orgAction = "create" as const;
 const newOrgName = ref("");
 const orgType = ref<"s3" | "gdrive" | "byos">("s3");
-const selectedOrgId = ref("");
-const selectedRole = ref("");
-const selectedDept = ref("");
+const checkingInvite = ref(true);
 
 // ─── BYOS common state ────────────────────────────────────────────────────────
 const byosProvider = ref<"aws" | "r2" | "gcs">("aws");
@@ -198,48 +196,25 @@ const gdriveError = ref("");
 const selectedGDriveFolder = ref<{ id: string; name: string } | null>(null);
 const gdriveSearchQ = ref("");
 
-const organizationsList = ref<{ id: string; name: string }[]>([]);
-const departmentsList = ref<{ id: string; name: string; parentId: string | null }[]>([]);
-const pendingInvite = ref<{
-  id: string;
-  token: string;
-  organizationId: string;
-  orgName: string;
-  departmentId: string;
-  deptName: string;
-  role: string;
-  roleLabel: string;
-} | null>(null);
-const acceptingInvite = ref(false);
-
-const acceptPendingInvite = async () => {
-  if (!pendingInvite.value?.token) return;
-  acceptingInvite.value = true;
-  error.value = "";
-  try {
-    await $fetch(`/api/auth/invite/${pendingInvite.value.token}`, { method: "POST" });
-    await fetchSession();
-    router.push("/");
-  } catch (e: any) {
-    error.value = e?.data?.message || "Failed to accept invitation.";
-  } finally {
-    acceptingInvite.value = false;
-  }
-};
+const existingOrgRequest = ref<{ hasRequest: boolean; status: string | null; orgName: string | null } | null>(null);
 
 onMounted(async () => {
   try {
-    const inv = await $fetch<any>("/api/auth/pending-invite");
-    if (inv) {
-      pendingInvite.value = inv;
+    const autoRes = await $fetch<{ accepted?: boolean }>("/api/auth/auto-accept-invite", { method: "POST" });
+    if (autoRes?.accepted) {
+      await fetchSession();
+      await navigateTo("/", { replace: true });
+      return;
     }
   } catch {}
+  checkingInvite.value = false;
 
   try {
-    organizationsList.value = await $fetch("/api/organizations");
-  } catch (e) {
-    console.error("Failed to load organizations:", e);
-  }
+    const req = await $fetch<any>("/api/auth/org-request-status");
+    if (req?.hasRequest && (req.status === "pending" || req.status === "rejected")) {
+      existingOrgRequest.value = req;
+    }
+  } catch {}
 
   // Detect return from GCS OAuth (query param ?gcs=connected)
   if (route.query.gcs === "connected") {
@@ -253,35 +228,6 @@ onMounted(async () => {
   if (orgType.value === "gdrive") {
     await checkGDriveConnection();
   }
-});
-
-const rolesList = ref<{ id: string; label: string }[]>([]);
-
-watch(selectedOrgId, async (newOrgId) => {
-  selectedDept.value = "";
-  selectedRole.value = "";
-  if (!newOrgId) {
-    departmentsList.value = [];
-    rolesList.value = [];
-    return;
-  }
-  try {
-    const [depts, roles] = await Promise.all([
-      $fetch(`/api/organizations/${newOrgId}/departments`),
-      $fetch(`/api/organizations/${newOrgId}/roles`),
-    ]);
-    departmentsList.value = depts as any;
-    rolesList.value = roles as any;
-  } catch (e) {
-    console.error("Failed to load departments or roles:", e);
-  }
-});
-
-const getDeptOptions = computed(() => {
-  return departmentsList.value.map((d) => ({
-    label: d.parentId ? `  ↳ ${d.name}` : d.name,
-    value: d.id,
-  }));
 });
 
 const filteredGdriveFolders = computed(() => {
@@ -342,37 +288,28 @@ const connectGDrive = () => {
 
 // ─── canSubmit ────────────────────────────────────────────────────────────────
 const canSubmit = computed(() => {
-  if (orgAction.value === "create") {
-    if (!newOrgName.value.trim()) return false;
-    if (orgType.value === "gdrive") return gdriveConnected.value && !!selectedGDriveFolder.value;
-    if (orgType.value === "byos") {
-      if (byosProvider.value === "gcs") return gcsReadyToSubmit.value;
-      return byosVerified.value;
-    }
-    return true;
-  } else {
-    return !!selectedOrgId.value && !!selectedRole.value && !!selectedDept.value;
+  if (!newOrgName.value.trim()) return false;
+  if (orgType.value === "gdrive") return gdriveConnected.value && !!selectedGDriveFolder.value;
+  if (orgType.value === "byos") {
+    if (byosProvider.value === "gcs") return gcsReadyToSubmit.value;
+    return byosVerified.value;
   }
+  return true;
 });
 
 // ─── handleSubmit ─────────────────────────────────────────────────────────────
 const handleSubmit = async () => {
-  if (orgAction.value === "create") {
-    if (!newOrgName.value.trim()) {
-      error.value = "Please enter an organization name.";
-      return;
-    }
-    if (orgType.value === "gdrive" && !selectedGDriveFolder.value) {
-      error.value = "Please connect Google Drive and select a folder.";
-      return;
-    }
-    if (orgType.value === "byos" && !canSubmit.value) {
-      error.value = "Please complete and verify your storage credentials before submitting.";
-      return;
-    }
-  } else {
-    if (!selectedOrgId.value) { error.value = "Please select an organization."; return; }
-    if (!selectedRole.value || !selectedDept.value) { error.value = "Please select both a role and a department."; return; }
+  if (!newOrgName.value.trim()) {
+    error.value = "Please enter an organization name.";
+    return;
+  }
+  if (orgType.value === "gdrive" && !selectedGDriveFolder.value) {
+    error.value = "Please connect Google Drive and select a folder.";
+    return;
+  }
+  if (orgType.value === "byos" && !canSubmit.value) {
+    error.value = "Please complete and verify your storage credentials before submitting.";
+    return;
   }
 
   loading.value = true;
@@ -395,12 +332,9 @@ const handleSubmit = async () => {
     const res = await $fetch<{ success: boolean; redirectToGDrive?: boolean; pendingOrgRequest?: boolean }>("/api/auth/complete-profile", {
       method: "POST",
       body: {
-        orgAction: orgAction.value,
+        orgAction: "create",
         newOrgName: newOrgName.value,
         orgType: orgType.value,
-        selectedOrgId: selectedOrgId.value,
-        role: selectedRole.value,
-        departmentId: selectedDept.value,
         folderId: selectedGDriveFolder.value?.id || undefined,
         folderName: selectedGDriveFolder.value?.name || undefined,
         byosConfig: orgType.value === "byos"
@@ -414,10 +348,8 @@ const handleSubmit = async () => {
       router.push("/auth/org-pending");
     } else if (res.redirectToGDrive) {
       router.push("/gdrive/select");
-    } else if (orgAction.value === "create") {
-      router.push("/");
     } else {
-      router.push("/auth/pending");
+      router.push("/");
     }
   } catch (e: any) {
     error.value = e?.data?.message ?? "Something went wrong. Please try again.";
@@ -428,11 +360,34 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <div class="min-h-screen flex items-center justify-center bg-gradient-to-br from-neutral-950 via-neutral-900 to-neutral-950 px-4 py-8">
+  <div class="min-h-screen flex flex-col bg-gradient-to-br from-neutral-950 via-neutral-900 to-neutral-950">
+    <GuestTopbar />
+
+    <!-- Top Back Bar -->
+    <div class="w-full px-5 sm:px-10 pt-4 flex items-center justify-between">
+      <NuxtLink
+        to="/auth/signin"
+        class="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-400 hover:text-white border border-neutral-800 hover:border-neutral-700 bg-neutral-900/80 px-3 py-1.5 rounded-lg transition-colors"
+      >
+        <Icon name="lucide:arrow-left" class="w-3.5 h-3.5" />
+        <span>Back</span>
+      </NuxtLink>
+
+      <NuxtLink
+        v-if="(user as any)?.organizationId && (user as any)?.approvalStatus === 'active'"
+        to="/"
+        class="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-400 hover:text-indigo-300 transition-colors"
+      >
+        <span>Back to Workspace</span>
+        <Icon name="lucide:arrow-right" class="w-3.5 h-3.5" />
+      </NuxtLink>
+    </div>
+
+    <div class="flex-1 flex items-center justify-center px-4 py-6">
     <!-- 2-column when Cloud Storage BYOS is open, single column otherwise -->
     <div
       :class="[
-        'w-full my-8 transition-all duration-300',
+        'w-full my-4 transition-all duration-300',
         orgAction === 'create' && orgType === 'byos'
           ? 'max-w-5xl grid grid-cols-1 lg:grid-cols-2 gap-6 items-start'
           : 'max-w-md'
@@ -440,86 +395,55 @@ const handleSubmit = async () => {
     >
       <!-- LEFT / MAIN COLUMN -->
       <div>
+
       <!-- Logo -->
       <div class="text-center mb-8">
         <Logo class="mx-auto mb-4" />
-        <h1 class="text-2xl font-semibold text-white">Setup Your Organization Access</h1>
+        <h1 class="text-2xl font-semibold text-white">Create Your Organization</h1>
         <p class="text-neutral-400 mt-2 text-sm">
-          Join an existing organization or launch a new one for your team.
+          Launch a new organization workspace for your team. Invited members are connected automatically via invite link.
         </p>
       </div>
 
-      <div class="bg-neutral-900 border border-neutral-800 rounded-2xl p-8 shadow-2xl space-y-6">
-        <!-- Active Invitation Banner -->
-        <div v-if="pendingInvite" class="p-4 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-white space-y-3">
-          <div class="flex items-center gap-3">
-            <div class="size-9 rounded-lg bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center shrink-0 text-indigo-400">
-              <Icon name="lucide:mail-check" class="size-5" />
-            </div>
-            <div>
-              <h4 class="text-sm font-bold text-white">You have an active invitation!</h4>
-              <p class="text-xs text-indigo-200/80">You were invited with a pre-assigned role.</p>
-            </div>
+      <div v-if="checkingInvite" class="bg-neutral-900 border border-neutral-800 rounded-2xl p-10 shadow-2xl flex flex-col items-center justify-center gap-3">
+        <div class="size-7 border-2 border-primary-500 border-t-transparent rounded-full animate-spin" />
+        <p class="text-xs text-neutral-400">Checking workspace access...</p>
+      </div>
+
+      <div v-else class="bg-neutral-900 border border-neutral-800 rounded-2xl p-8 shadow-2xl space-y-6">
+        <!-- Existing Org Request Banner (Pending or Rejected) -->
+        <div
+          v-if="existingOrgRequest"
+          class="p-4 rounded-xl border text-white flex items-center justify-between gap-3"
+          :class="existingOrgRequest.status === 'rejected'
+            ? 'bg-red-500/10 border-red-500/30'
+            : 'bg-amber-500/10 border-amber-500/30'"
+        >
+          <div class="min-w-0">
+            <p
+              class="text-xs font-bold"
+              :class="existingOrgRequest.status === 'rejected' ? 'text-red-300' : 'text-amber-300'"
+            >
+              {{ existingOrgRequest.status === 'rejected' ? 'Previous Request Rejected' : 'Pending Organization Request' }}
+            </p>
+            <p class="text-xs text-neutral-300 truncate mt-0.5">
+              "{{ existingOrgRequest.orgName }}"
+            </p>
           </div>
-
-          <div class="p-3 bg-neutral-950/60 rounded-lg border border-neutral-800/80 space-y-1.5 text-xs">
-            <div class="flex justify-between">
-              <span class="text-neutral-400">Organization</span>
-              <span class="font-semibold text-white">{{ pendingInvite.orgName }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-neutral-400">Assigned Role</span>
-              <span class="font-semibold text-indigo-300">{{ pendingInvite.roleLabel }}</span>
-            </div>
-            <div v-if="pendingInvite.deptName && pendingInvite.departmentId !== 'global'" class="flex justify-between">
-              <span class="text-neutral-400">Department</span>
-              <span class="font-semibold text-neutral-300">{{ pendingInvite.deptName }}</span>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            @click="acceptPendingInvite"
-            :disabled="acceptingInvite"
-            class="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition shadow-md shadow-indigo-600/30 cursor-pointer disabled:opacity-60"
+          <NuxtLink
+            to="/auth/org-pending"
+            class="shrink-0 text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors"
+            :class="existingOrgRequest.status === 'rejected'
+              ? 'border-red-500/40 bg-red-500/20 text-red-200 hover:bg-red-500/30'
+              : 'border-amber-500/40 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'"
           >
-            <div v-if="acceptingInvite" class="size-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-            <Icon v-else name="lucide:check" class="size-3.5" />
-            <span>Accept Invitation & Enter as {{ pendingInvite.roleLabel }}</span>
-          </button>
-        </div>
-
-        <!-- Choose action -->
-        <div class="flex bg-neutral-800 p-1 rounded-xl border border-neutral-700">
-          <button
-            @click="orgAction = 'join'"
-            type="button"
-            :class="[
-              'flex-1 text-center py-2.5 rounded-lg text-sm font-medium transition-all',
-              orgAction === 'join'
-                ? 'bg-primary-500 text-white shadow'
-                : 'text-neutral-400 hover:text-white',
-            ]"
-          >
-            Join Organization
-          </button>
-          <button
-            @click="orgAction = 'create'"
-            type="button"
-            :class="[
-              'flex-1 text-center py-2.5 rounded-lg text-sm font-medium transition-all',
-              orgAction === 'create'
-                ? 'bg-primary-500 text-white shadow'
-                : 'text-neutral-400 hover:text-white',
-            ]"
-          >
-            Create Organization
-          </button>
+            View Status
+          </NuxtLink>
         </div>
 
         <div class="space-y-5">
           <!-- CREATE ORG FORM -->
-          <div v-if="orgAction === 'create'" class="space-y-4">
+          <div class="space-y-4">
             <div>
               <label class="block text-sm font-medium text-neutral-300 mb-2">
                 New Organization Name
@@ -1043,79 +967,6 @@ const handleSubmit = async () => {
             </div>
           </div>
 
-          <!-- JOIN ORG FORM -->
-          <div v-else class="space-y-5">
-            <!-- Select Organization -->
-            <div>
-              <label class="block text-sm font-medium text-neutral-300 mb-2">
-                Organization
-              </label>
-              <select
-                v-model="selectedOrgId"
-                class="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-              >
-                <option value="" disabled>Select an organization</option>
-                <option v-for="org in organizationsList" :key="org.id" :value="org.id">
-                  {{ org.name }}
-                </option>
-              </select>
-            </div>
-
-            <!-- Dynamic Department Selector -->
-            <div v-if="selectedOrgId">
-              <label class="block text-sm font-medium text-neutral-300 mb-2">
-                Department
-              </label>
-              <select
-                v-model="selectedDept"
-                class="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-              >
-                <option value="" disabled>Select department</option>
-                <option v-for="dept in getDeptOptions" :key="dept.value" :value="dept.value">
-                  {{ dept.label }}
-                </option>
-              </select>
-            </div>
-
-            <!-- Role Selector -->
-            <div v-if="selectedOrgId">
-              <label class="block text-sm font-medium text-neutral-300 mb-1">
-                Requested Role
-              </label>
-              <p class="text-xs text-neutral-400 mb-2">
-                Your role will be reviewed and confirmed by the Organization Admin upon approving your request.
-              </p>
-              <div v-if="rolesList.length === 0" class="text-xs text-neutral-450 italic">
-                No roles found for this organization.
-              </div>
-              <div v-else class="grid grid-cols-1 gap-2">
-                <label
-                  v-for="role in rolesList"
-                  :key="role.id"
-                  :class="[
-                    'flex items-center gap-3 px-4 py-3 rounded-xl border cursor-pointer transition-all',
-                    selectedRole === role.id
-                      ? 'border-primary-500 bg-primary-500/10 text-primary-400'
-                      : 'border-neutral-700 bg-neutral-800 text-neutral-300 hover:border-neutral-600',
-                  ]"
-                >
-                  <input type="radio" v-model="selectedRole" :value="role.id" class="hidden" />
-                  <div class="flex-1">
-                    <p class="text-sm font-medium">{{ role.label }}</p>
-                  </div>
-                  <div
-                    :class="[
-                      'w-4 h-4 rounded-full border-2 flex items-center justify-center',
-                      selectedRole === role.id ? 'border-primary-500' : 'border-neutral-600',
-                    ]"
-                  >
-                    <div v-if="selectedRole === role.id" class="w-2 h-2 rounded-full bg-primary-500" />
-                  </div>
-                </label>
-              </div>
-            </div>
-          </div>
-
           <!-- Error -->
           <p v-if="error" class="text-red-400 text-sm text-center font-medium">{{ error }}</p>
 
@@ -1129,7 +980,7 @@ const handleSubmit = async () => {
             :disabled="!canSubmit"
             @click="handleSubmit"
           >
-            {{ orgAction === "create" ? "Create & Set Up" : "Submit for Approval" }}
+            Create Organization
           </UButton>
         </div>
       </div>
@@ -1305,6 +1156,7 @@ const handleSubmit = async () => {
         </div>
       </div>
       <!-- /RIGHT COLUMN -->
+    </div>
     </div>
   </div>
 </template>

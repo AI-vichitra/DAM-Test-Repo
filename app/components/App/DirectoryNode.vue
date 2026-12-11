@@ -139,13 +139,13 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex flex-col w-full">
+  <div class="flex flex-col w-full min-w-0">
     <!-- Node row -->
     <FileMenu :file="file" @delete="refreshTrigger++" @refresh="refreshTrigger++">
       <div
         :draggable="!file.deletedAt"
         :class="[
-          'group flex cursor-pointer items-center gap-2 border border-transparent px-2 py-1.5 transition-colors hover:border-[var(--dam-line)] hover:bg-[var(--dam-panel-raised)] min-w-max',
+          'group flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-transparent px-2 py-1.5 transition-colors hover:border-[var(--dam-line)] hover:bg-[var(--dam-panel-raised)]',
           isDropActive && 'border-primary-500 bg-primary-500/10 ring-1 ring-primary-500 rounded',
         ]"
         :style="{ paddingLeft: `${(level * 12) + 6}px` }"
@@ -180,7 +180,7 @@ onMounted(() => {
       <NuxtLink
         v-if="isFolder"
         :to="`/${bucketName}/${file.id}`"
-        class="grow truncate text-[13px] font-medium text-[var(--dam-muted)] transition-colors group-hover:text-[var(--dam-ink)]"
+        class="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--dam-muted)] transition-colors group-hover:text-[var(--dam-ink)]"
         :class="{ 'text-primary-500': route.params.id === file.id }"
         :title="file.name"
         @click="selectFolderForUpload"
@@ -190,7 +190,7 @@ onMounted(() => {
       <button
         v-else
         type="button"
-        class="grow truncate text-left text-[13px] font-medium text-[var(--dam-muted)] transition-colors group-hover:text-[var(--dam-ink)]"
+        class="min-w-0 flex-1 truncate text-left text-[13px] font-medium text-[var(--dam-muted)] transition-colors group-hover:text-[var(--dam-ink)]"
         :title="file.name"
         @click.stop="previewFile"
         @dblclick.stop.prevent="previewFile"

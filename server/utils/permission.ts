@@ -2,9 +2,9 @@ import { getBucket, getFolder, getItemById, getOrgDepartments, isOrganizationSus
 import { hasMinRole, ORG_BUCKET_NAME } from "~~/shared/constants/roles";
 import type { UserRole } from "~~/shared/constants/roles";
 import type { FilePermissionKey } from "~~/shared/utils/access-control";
-// Removed static DEPARTMENTS
-import { users, buckets } from "~~/server/database/schema";
+import { users, buckets, shared } from "~~/server/database/schema";
 import { useDrizzle } from "~~/server/utils/drizzle";
+import { and, eq } from "drizzle-orm";
 
 
 export const getFileDepartmentId = async (fileId: string, orgId: string) => {
@@ -104,6 +104,19 @@ export const requireFileDepartmentAccess = async (user: any, fileId?: string | n
   if (!fileId || user.role === "admin") return;
   const departmentId = await getFileDepartmentId(fileId, user.organizationId);
   requireDepartmentAccess(user, departmentId);
+};
+
+export const requireFileViewAccess = async (user: any, fileId?: string | null) => {
+  if (!fileId || user.role === "admin") return;
+  // Allow explicit direct shares to the user inside the same org
+  const [sharedGrant] = await useDrizzle()
+    .select({ fileId: shared.fileId })
+    .from(shared)
+    .where(and(eq(shared.fileId, fileId), eq(shared.userId, user.id)))
+    .limit(1);
+  if (sharedGrant) return;
+
+  await requireFileDepartmentAccess(user, fileId);
 };
 /**
  * Require the user to have at least the specified role.

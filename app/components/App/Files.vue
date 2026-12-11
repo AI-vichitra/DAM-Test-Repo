@@ -289,55 +289,60 @@ defineShortcuts({
       </div>
     </div>
 
-    <div class="flex items-center justify-between gap-4 text-xs text-[var(--dam-muted)] flex-wrap">
-      <div class="flex items-center gap-1.5">
-        <button
-          type="button"
-          :class="[
-            'cursor-pointer rounded-lg px-2.5 py-1 text-xs font-semibold transition',
-            activeTypeTab === 'all'
-              ? 'bg-primary-500 text-white shadow-xs'
-              : 'hover:bg-[var(--dam-panel-raised)] text-[var(--dam-muted)] hover:text-[var(--dam-ink)]'
-          ]"
-          @click="activeTypeTab = 'all'"
-        >
-          All ({{ safeFiles.length }})
-        </button>
-        <button
-          v-if="folderItems.length > 0"
-          type="button"
-          :class="[
-            'flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition',
-            activeTypeTab === 'folders'
-              ? 'bg-primary-500 text-white shadow-xs'
-              : 'hover:bg-[var(--dam-panel-raised)] text-[var(--dam-muted)] hover:text-[var(--dam-ink)]'
-          ]"
-          @click="activeTypeTab = 'folders'"
-        >
-          <Icon name="lucide:folder" class="size-3.5 text-amber-500" />
-          Folders ({{ folderItems.length }})
-        </button>
-        <button
-          v-if="fileItems.length > 0"
-          type="button"
-          :class="[
-            'flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition',
-            activeTypeTab === 'files'
-              ? 'bg-primary-500 text-white shadow-xs'
-              : 'hover:bg-[var(--dam-panel-raised)] text-[var(--dam-muted)] hover:text-[var(--dam-ink)]'
-          ]"
-          @click="activeTypeTab = 'files'"
-        >
-          <Icon name="lucide:file-text" class="size-3.5 text-blue-500" />
-          Files ({{ fileItems.length }})
-        </button>
-        <span v-if="activeFilters" class="ml-2 font-semibold text-primary-500">Filters applied</span>
-      </div>
-      <span class="hidden sm:inline">Single-click to select · Double-click to preview/open · Right-click for actions</span>
-    </div>
-    
     <!-- Upload Drop Zone / Upload Bar -->
     <DropFiles v-if="!endpoint && canUpload" @dropped="onFilesDropped" @error="onDropError" />
+
+    <div class="space-y-1.5">
+      <div class="flex items-center justify-between gap-4 py-1 text-xs text-[var(--dam-muted)] flex-wrap">
+        <div class="flex items-center gap-1.5">
+          <button
+            type="button"
+            :class="[
+              'cursor-pointer rounded-lg px-2.5 py-1 text-xs font-semibold transition',
+              activeTypeTab === 'all'
+                ? 'bg-primary-500 text-white shadow-xs'
+                : 'hover:bg-[var(--dam-panel-raised)] text-[var(--dam-muted)] hover:text-[var(--dam-ink)]'
+            ]"
+            @click="activeTypeTab = 'all'"
+          >
+            All ({{ safeFiles.length }})
+          </button>
+          <button
+            v-if="folderItems.length > 0"
+            type="button"
+            :class="[
+              'flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition',
+              activeTypeTab === 'folders'
+                ? 'bg-primary-500 text-white shadow-xs'
+                : 'hover:bg-[var(--dam-panel-raised)] text-[var(--dam-muted)] hover:text-[var(--dam-ink)]'
+            ]"
+            @click="activeTypeTab = 'folders'"
+          >
+            <Icon name="lucide:folder" class="size-3.5 text-amber-500" />
+            Folders ({{ folderItems.length }})
+          </button>
+          <button
+            v-if="fileItems.length > 0"
+            type="button"
+            :class="[
+              'flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition',
+              activeTypeTab === 'files'
+                ? 'bg-primary-500 text-white shadow-xs'
+                : 'hover:bg-[var(--dam-panel-raised)] text-[var(--dam-muted)] hover:text-[var(--dam-ink)]'
+            ]"
+            @click="activeTypeTab = 'files'"
+          >
+            <Icon name="lucide:file-text" class="size-3.5 text-blue-500" />
+            Files ({{ fileItems.length }})
+          </button>
+          <span v-if="activeFilters" class="ml-2 font-semibold text-primary-500">Filters applied</span>
+        </div>
+        <ToggleButton :model-value="view" compact @update:model-value="setView" />
+      </div>
+      <p class="hidden sm:block text-xs text-[var(--dam-muted)] pt-1">
+        Single-click to select · Double-click to preview/open · Right-click for actions
+      </p>
+    </div>
 
     <!-- Assets Grid / List View -->
     <AppView v-if="loading || safeFiles.length > 0" :name="view" v-slot="{ dir }" :loading="loading">
@@ -413,7 +418,7 @@ defineShortcuts({
           <div class="asset-controls-header sticky -top-5 z-10 -mx-5 -mt-5 flex items-center justify-between gap-4 border-b border-[var(--dam-line)] bg-[var(--dam-panel-solid)] px-5 py-4 backdrop-blur-md">
             <div>
               <div class="flex items-center gap-2">
-                <Icon name="lucide:sliders-horizontal" class="size-4 text-[#ff5733]" />
+                <Icon name="lucide:sliders-horizontal" class="size-4 text-primary-500" />
                 <p class="text-sm font-bold tracking-wider uppercase text-[var(--dam-ink)]">Asset Controls</p>
               </div>
               <p class="mt-0.5 text-xs text-[var(--dam-muted)]">Upload, organize, and customize your workspace view.</p>
@@ -422,10 +427,10 @@ defineShortcuts({
           </div>
 
           <!-- Section 1: Upload & Add Assets -->
-          <div v-if="!endpoint && (canUpload || canCreateFolder)" class="asset-controls-section rounded-2xl border border-[var(--dam-line)] bg-[var(--dam-panel-raised)] p-4 space-y-3">
+          <div v-if="!endpoint && (canUpload || canCreateFolder)" class="asset-controls-section rounded-2xl border border-[var(--dam-line)] bg-[var(--dam-panel-solid)] p-4 space-y-3">
             <div class="flex items-center justify-between border-b border-[var(--dam-line)] pb-2">
               <span class="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--dam-ink)]">
-                <Icon name="lucide:upload-cloud" class="size-3.5 text-[#ff5733]" />
+                <Icon name="lucide:upload-cloud" class="size-3.5 text-primary-500" />
                 1. Upload & Create
               </span>
               <NewFile v-if="canCreateFolder" size="xs" />
@@ -434,21 +439,12 @@ defineShortcuts({
           </div>
 
           <!-- Section 2: Sort By -->
-          <div class="asset-controls-section rounded-2xl border border-[var(--dam-line)] bg-[var(--dam-panel-raised)] p-3.5 space-y-2 w-full">
+          <div class="asset-controls-section rounded-2xl border border-[var(--dam-line)] bg-[var(--dam-panel-solid)] p-3.5 space-y-2 w-full">
             <span class="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--dam-ink)]">
-              <Icon name="lucide:arrow-up-down" class="size-3.5 text-emerald-400" />
+              <Icon name="lucide:arrow-up-down" class="size-3.5 text-emerald-500" />
               2. Sort By
             </span>
             <SortFiles @update="onSort" />
-          </div>
-
-          <!-- Section 3: Layout View Mode -->
-          <div class="asset-controls-section rounded-2xl border border-slate-700/60 bg-slate-800/40 p-3.5 space-y-2">
-            <span class="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-200">
-              <Icon name="lucide:layout-grid" class="size-3.5 text-sky-400" />
-              3. View Mode
-            </span>
-            <ToggleButton :model-value="view" @update:model-value="setView" />
           </div>
         </div>
       </div>

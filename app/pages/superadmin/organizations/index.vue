@@ -131,7 +131,7 @@ const filteredOrgs = computed(() => {
       <div v-if="createModalOpen" class="fixed inset-0 z-[9999] flex items-center justify-center p-4">
         <div class="fixed inset-0 bg-black/75 backdrop-blur-xs" @click="createModalOpen = false" />
 
-        <div class="relative z-10 w-full max-w-lg bg-[#0d0d14] border border-[#1e1e2e] rounded-2xl p-6 shadow-2xl space-y-5 text-white">
+        <div class="superadmin-modal relative z-10 w-full max-w-lg bg-[#0d0d14] border border-[#1e1e2e] rounded-2xl p-6 shadow-2xl space-y-5 text-white">
           <div class="flex items-center justify-between border-b border-zinc-800 pb-4">
             <div class="flex items-center gap-3">
               <div class="size-10 rounded-xl bg-violet-600/20 border border-violet-500/30 flex items-center justify-center text-violet-400">

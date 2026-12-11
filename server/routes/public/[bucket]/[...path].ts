@@ -41,10 +41,10 @@ export default defineEventHandler(async (event) => {
     });
   }
 
-  // Check if the file itself or any parent folder is public
+  // Check if the file itself or any parent folder is public (scoped to the same org)
   let isPublic = file.visibility === "public";
   if (!isPublic) {
-    isPublic = await isParentPublic(params.bucket, rawPath);
+    isPublic = await isParentPublic(params.bucket, file.path || rawPath, file.organizationId);
   }
 
   if (!isPublic) {
@@ -55,7 +55,7 @@ export default defineEventHandler(async (event) => {
   }
 
   if (file.type === "folder") {
-    const indexFile = await getFile(params.bucket, `${rawPath}/index.html`);
+    const indexFile = await getFile(params.bucket, `${file.path || rawPath}/index.html`, undefined, file.organizationId);
     if (indexFile) {
       return await localBlob().serve(
         event,

@@ -141,37 +141,10 @@ export default defineEventHandler(async (event) => {
     return { success: true, pendingOrgRequest: true, redirectToGDrive: false };
 
   } else if (orgAction === "join") {
-    if (!selectedOrgId) {
-      throw createError({ status: 400, message: "Please select an organization." });
-    }
-    if (!role || !departmentId) {
-      throw createError({ status: 400, message: "Role and department are required." });
-    }
-
-    // Validate role belongs to organization permissions
-    const orgPerms = await getOrgPermissions(selectedOrgId);
-    const roleExists = orgPerms.some((p) => p.role === role);
-    if (!roleExists) {
-      throw createError({ status: 400, message: "Invalid role selected for this organization." });
-    }
-
-    // Validate department belongs to selected org
-    const orgDepts = await getOrgDepartments(selectedOrgId);
-    const deptExists = orgDepts.some((d) => d.id === departmentId);
-    if (!deptExists) {
-      throw createError({ status: 400, message: "Invalid department for this organization." });
-    }
-
-    // @ts-ignore
-    await useDrizzle()
-      .update(users)
-      .set({
-        role,
-        organizationId: selectedOrgId,
-        departmentId,
-        approvalStatus: "pending",
-      })
-      .where(eq(users.id, user.id));
+    throw createError({
+      statusCode: 403,
+      message: "Self-service organization joining is disabled. Please accept an invitation from an organization administrator.",
+    });
   } else {
     throw createError({ status: 400, message: "Invalid action." });
   }

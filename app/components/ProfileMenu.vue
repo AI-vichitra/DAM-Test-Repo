@@ -2,8 +2,10 @@
 const { clear, user } = useUserSession();
 const route = useRoute();
 const menuOpen = ref(false);
+const showInviteModal = ref(false);
 const menuRef = ref<HTMLElement | null>(null);
 const bucketName = computed(() => (route.params.bucket as string) || "org");
+const showsWorkspaceControls = computed(() => !!route.params.bucket || route.path.startsWith("/admin") || route.path.startsWith("/dept-head"));
 
 const isAdmin = computed(() => {
   const role = (user.value as any)?.role;
@@ -22,6 +24,11 @@ const toggleMenu = (event: MouseEvent) => {
 const goTo = async (path: string) => {
   closeMenu();
   await navigateTo(path);
+};
+
+const openInviteModal = () => {
+  closeMenu();
+  showInviteModal.value = true;
 };
 
 const signOut = async () => {
@@ -70,19 +77,6 @@ onBeforeUnmount(() => {
         <Icon name="lucide:user" class="size-4" />
       </span>
       <span class="hidden max-w-28 truncate text-xs font-semibold xl:block">{{ user?.name || 'Account' }}</span>
-      
-      <!-- Profile Level Badge on Button -->
-      <span
-        :class="[
-          'inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider rounded-md border shrink-0',
-          isAdmin
-            ? 'bg-purple-500/15 text-purple-400 border-purple-500/30'
-            : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-        ]"
-      >
-        <Icon :name="isAdmin ? 'lucide:shield-check' : 'lucide:user'" class="size-3" />
-        <span>{{ isAdmin ? 'ADMIN' : 'USER' }}</span>
-      </span>
 
       <Icon name="lucide:chevron-down" :class="['size-3.5 transition-transform', menuOpen && 'rotate-180']" />
     </button>
@@ -102,8 +96,8 @@ onBeforeUnmount(() => {
               :class="[
                 'inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider rounded-full border shadow-xs shrink-0',
                 isAdmin
-                  ? 'bg-gradient-to-r from-purple-500/20 to-indigo-500/20 text-purple-300 border-purple-500/40'
-                  : 'bg-gradient-to-r from-emerald-500/20 to-teal-500/20 text-emerald-300 border-emerald-500/40'
+                  ? 'bg-gradient-to-r from-purple-500/20 to-indigo-500/20 text-purple-700 dark:text-purple-300 border-purple-500/40'
+                  : 'bg-gradient-to-r from-emerald-500/20 to-teal-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
               ]"
             >
               <Icon :name="isAdmin ? 'lucide:shield-check' : 'lucide:user'" class="size-3" />
@@ -117,6 +111,16 @@ onBeforeUnmount(() => {
           <button type="button" class="profile-item" role="menuitem" @click="goTo(`/${bucketName}`)">
             <Icon name="lucide:layout-dashboard" class="size-4" />
             <span>My workspace</span>
+          </button>
+          <button
+            v-if="showsWorkspaceControls"
+            type="button"
+            class="profile-item text-indigo-600 dark:text-indigo-400 font-semibold"
+            role="menuitem"
+            @click="openInviteModal"
+          >
+            <Icon name="lucide:user-plus" class="size-4" />
+            <span>Invite Member</span>
           </button>
           <button type="button" class="profile-item text-indigo-600 dark:text-indigo-400 font-semibold" role="menuitem" @click="goTo('/auth/select-storage')">
             <Icon name="lucide:database" class="size-4" />
@@ -132,6 +136,8 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </Transition>
+
+    <AppInviteModal v-model="showInviteModal" />
   </div>
 </template>
 

@@ -9,9 +9,10 @@ export default defineEventHandler(async (event) => {
     throw createError({ status: 400, message: "File ID and new filename are required." });
   }
 
-  await ensureFile(bucket.name, body.file.id);
+  const orgId = (user as any).organizationId || "org_default";
+  await ensureFile(bucket.name, body.file.id, orgId);
   await requireFileDepartmentAccess(user, body.file.id);
   // 3. Perform copy
   // @ts-ignore
-  return await copyItem(bucket.name, body.file.id, body.name, user.id);
+  return await copyItem(bucket.name, body.file.id, body.name, user.id, orgId);
 });

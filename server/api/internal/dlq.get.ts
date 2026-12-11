@@ -1,6 +1,8 @@
 import { getDeadLetterJobs, retryDeadLetterJob } from "~~/server/utils/ingestionQueue";
+import { requireSuperAdmin } from "~~/server/utils/superadmin";
 
 export default defineEventHandler(async (event) => {
+  await requireSuperAdmin(event);
   const query = getQuery(event);
   const action = (query.action as string) || "list";
   const fileId = query.fileId as string;

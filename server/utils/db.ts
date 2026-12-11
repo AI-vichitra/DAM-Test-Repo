@@ -428,7 +428,7 @@ export const getFile = async (
 ) => {
   const clean = cleanPath(path);
   const filters: any[] = [
-    or(eq(files.path, clean), eq(files.path, path)),
+    or(eq(files.path, clean), eq(files.path, path), eq(files.storagePath, clean), eq(files.storagePath, path)),
   ];
   if (deletedAt) {
     filters.push(eq(files.deletedAt, deletedAt));
@@ -459,13 +459,13 @@ export const getItemById = async (id: any, orgId?: string) => {
   const db = useDrizzle();
   const clean = typeof rawId === "string" ? cleanPath(rawId) : String(rawId);
 
-  // 1. Precise lookup by unique file/folder ID first
+  // 1. Precise lookup by unique file/folder ID first (strict org isolation when orgId supplied)
   const byIdConditions: any[] = [
     eq(files.id, rawId),
     isNull(files.deletedAt),
   ];
   if (orgId) {
-    byIdConditions.push(or(eq(files.organizationId, orgId), isNull(files.organizationId)));
+    byIdConditions.push(eq(files.organizationId, orgId));
   }
   const byId = await db.select().from(files).where(and(...byIdConditions)).limit(1);
   if (byId.length > 0) {
@@ -485,7 +485,7 @@ export const getItemById = async (id: any, orgId?: string) => {
     ),
   ];
   if (orgId) {
-    byPathConditions.push(or(eq(files.organizationId, orgId), isNull(files.organizationId)));
+    byPathConditions.push(eq(files.organizationId, orgId));
   }
   const byPath = await db.select().from(files).where(and(...byPathConditions)).limit(1);
   if (byPath.length > 0) {
@@ -836,16 +836,17 @@ export const getParent = async (bucketName: string, id: string, orgId?: string) 
 
 export const isParentPublic = async (
   bucketName: string,
-  path: string
+  path: string,
+  orgId?: string
 ): Promise<boolean> => {
   const parentPath = path.split("/").slice(0, -1).join("/");
   if (parentPath) {
-    const parent = await getFile(bucketName, parentPath);
+    const parent = await getFile(bucketName, parentPath, undefined, orgId);
     if (parent && parent.visibility === "public") {
       return true;
     }
     if (parent && parent.visibility === "inherit") {
-      return await isParentPublic(bucketName, parentPath);
+      return await isParentPublic(bucketName, parentPath, orgId);
     }
   }
   return false;
@@ -856,8 +857,10 @@ export const searchFiles = async (
   query: string | string[],
   orgId?: string,
   userId?: string,
-  userRole?: string
+  userRole?: string,
+  accessibleDepartmentIds?: string[]
 ) => {
+  const effectiveOrgId = orgId || "org_default";
   const filters: any[] = [];
 
   let dataQuery = useDrizzle()
@@ -869,31 +872,25 @@ export const searchFiles = async (
       duplicateOfId: files.duplicateOfId,
       parentId: files.parentId,
       bucketName: files.bucketName,
+      departmentId: files.departmentId,
       type: files.type,
       contentType: files.contentType,
       preview: files.preview,
       deletedAt: files.deletedAt,
       size: files.size,
       createdAt: files.createdAt,
+      tags: files.tags,
+      customMetadata: files.customMetadata,
+      assetMetadata: files.assetMetadata,
     })
     .from(files)
     .$dynamic();
 
-  // 🔸 Filtering
+  // 🔸 Strict tenant + trash + internal artifact filtering
+  filters.push(eq(files.organizationId, effectiveOrgId));
   filters.push(isNull(files.deletedAt));
   filters.push(sql`(json_extract(${files.assetMetadata}, '$.source') IS NULL OR json_extract(${files.assetMetadata}, '$.source') != 'rag')`);
   filters.push(sql`${files.name} NOT LIKE '%_parsed.md'`);
-
-  if (orgId && orgId !== "org" && orgId !== "org_default") {
-    filters.push(
-      or(
-        eq(files.organizationId, orgId),
-        eq(files.organizationId, "org_default"),
-        isNull(files.organizationId),
-        eq(files.bucketName, bucketName)
-      )
-    );
-  }
 
   const rawTerms = Array.isArray(query) ? query : [query];
   const validTerms = Array.from(new Set(rawTerms.map((t) => String(t || "").trim().toLowerCase()).filter(Boolean)));
@@ -901,15 +898,46 @@ export const searchFiles = async (
   if (validTerms.length > 0) {
     const termConditions: any[] = [];
     for (const term of validTerms) {
-      termConditions.push(like(sql`LOWER(${files.name})`, `%${term}%`));
+      const pattern = `%${term}%`;
+      termConditions.push(like(sql`LOWER(${files.name})`, pattern));
+      termConditions.push(like(sql`LOWER(COALESCE(${files.path}, ''))`, pattern));
+      termConditions.push(like(sql`LOWER(COALESCE(${files.tags}, ''))`, pattern));
+      termConditions.push(like(sql`LOWER(COALESCE(${files.customMetadata}, ''))`, pattern));
+      termConditions.push(like(sql`LOWER(COALESCE(${files.assetMetadata}, ''))`, pattern));
     }
     filters.push(or(...termConditions));
   }
 
   dataQuery = dataQuery.where(and(...filters));
-
   const data = await dataQuery;
-  return data;
+
+  // Enforce department isolation for non-admin users
+  const isAdminUser = userRole === "admin" || userRole === "superadmin";
+  if (isAdminUser) {
+    return data;
+  }
+
+  let allowedDepts = accessibleDepartmentIds;
+  if (!allowedDepts && userId) {
+    const u = await getUser(userId);
+    if (u?.role === "admin") return data;
+    allowedDepts = u?.accessibleDepartmentIds || [];
+  }
+  const allowedSet = new Set(allowedDepts || []);
+  return data.filter((item) => {
+    if (item.departmentId) {
+      return allowedSet.has(item.departmentId);
+    }
+    // Check path prefix `org/<deptId>/...` when departmentId column is unset
+    const parts = (item.path || "").split("/");
+    if (parts.length >= 2 && parts[0] === "org" && parts[1]) {
+      const candidateDept = parts[1].startsWith("dept_") ? parts[1].substring(5) : parts[1];
+      if (candidateDept && item.parentId !== "root") {
+        return allowedSet.size === 0 ? false : allowedSet.has(candidateDept) || allowedSet.has(parts[1]);
+      }
+    }
+    return true;
+  });
 };
 
 export const setFavorite = async (userId: string, fileId: string) => {
@@ -937,17 +965,21 @@ export const unsetFavorite = async (userId: string, fileId: string) => {
     .delete(favorites)
     .where(and(eq(favorites.userId, userId), eq(favorites.fileId, fileId)));
 };
-export const ensureFile = async (bucketName: string, id: string) => {
-  let file = (await getItemById(id)) || (await getFolder(id));
+export const ensureFile = async (bucketName: string, id: string, orgId?: string) => {
+  let file = (await getItemById(id, orgId)) || (await getFolder(id, orgId));
   if (!file) {
+    const conditions: any[] = [or(eq(files.id, id), eq(files.path, id), eq(files.storagePath, id))];
+    if (orgId) {
+      conditions.push(eq(files.organizationId, orgId));
+    }
     const [byPath] = await useDrizzle()
       .select()
       .from(files)
-      .where(or(eq(files.id, id), eq(files.path, id), eq(files.storagePath, id)))
+      .where(and(...conditions))
       .limit(1);
     file = byPath || null;
   }
-  if (!file) {
+  if (!file || (orgId && file.organizationId !== orgId)) {
     throw createError({
       status: 404,
       message: "File not found",
@@ -956,7 +988,7 @@ export const ensureFile = async (bucketName: string, id: string) => {
   return file;
 };
 
-export const getBreadcrumb = async (bucketName: string, path: string) => {
+export const getBreadcrumb = async (bucketName: string, path: string, orgId?: string) => {
   // Skip if path is empty or just the bucket
   if (!path || path === bucketName) return [];
 
@@ -974,6 +1006,13 @@ export const getBreadcrumb = async (bucketName: string, path: string) => {
   if (pathsToQuery.length === 0) return [];
 
   // Query all paths in a single database call
+  const breadcrumbConditions: any[] = [
+    eq(files.bucketName, bucketName),
+    inArray(files.path, pathsToQuery),
+  ];
+  if (orgId) {
+    breadcrumbConditions.push(eq(files.organizationId, orgId));
+  }
   const breadcrumbFiles = await useDrizzle()
     .select({
       id: files.id,
@@ -988,9 +1027,7 @@ export const getBreadcrumb = async (bucketName: string, path: string) => {
       count: files.count,
     })
     .from(files)
-    .where(
-      and(eq(files.bucketName, bucketName), inArray(files.path, pathsToQuery))
-    )
+    .where(and(...breadcrumbConditions))
     .orderBy(sql`LENGTH(${files.path})`);
 
   // Sort breadcrumbs in path order since SQL might return in a different order
@@ -1018,10 +1055,14 @@ export const getBreadcrumb = async (bucketName: string, path: string) => {
         const deptId = parts[parts.length - 1];
         
         // Query the database for the department details
+        const deptConditions: any[] = [eq(orgDepartments.id, deptId)];
+        if (orgId) {
+          deptConditions.push(eq(orgDepartments.organizationId, orgId));
+        }
         const deptResult = await useDrizzle()
           .select()
           .from(orgDepartments)
-          .where(eq(orgDepartments.id, deptId));
+          .where(and(...deptConditions));
 
         if (deptResult && deptResult.length > 0) {
           orderedBreadcrumbs.push({
@@ -1051,9 +1092,12 @@ export const getBreadcrumb = async (bucketName: string, path: string) => {
 export const getFavorites = async (event: any, userId: string) => {
   const queryString = getQuery(event);
   const params = getRouterParams(event);
+  const currentUser = await getUser(userId);
+  const orgId = currentUser?.organizationId || "org_default";
   const favoriteFilters: any[] = [
     eq(favorites.userId, userId),
     eq(files.bucketName, params.bucket),
+    eq(files.organizationId, orgId),
     isNull(files.deletedAt),
   ];
 
@@ -1149,8 +1193,8 @@ export const getPublished = async (event: any, userId: string, orgId?: string) =
     .$dynamic();
 
   // 🔸 Filtering
-  if (orgId && orgId !== "org_default") {
-    filters.push(or(eq(files.organizationId, orgId), eq(files.userId, userId)));
+  if (orgId) {
+    filters.push(eq(files.organizationId, orgId));
   } else {
     filters.push(eq(files.userId, userId));
   }
@@ -1311,24 +1355,28 @@ export const getRecent = async (event: any, userId: string) => {
   };
 };
 
-export const setVisibility = async (bucketName: string, data: IFile) => {
-  let file = (await getItemById(data.id)) || (await getFolder(data.id));
+export const setVisibility = async (bucketName: string, data: IFile, orgId?: string) => {
+  let file = (await getItemById(data.id, orgId)) || (await getFolder(data.id, orgId));
   if (!file) {
+    const conditions: any[] = [or(eq(files.id, data.id), eq(files.path, data.id), eq(files.storagePath, data.id))];
+    if (orgId) conditions.push(eq(files.organizationId, orgId));
     const [byPath] = await useDrizzle()
       .select()
       .from(files)
-      .where(or(eq(files.id, data.id), eq(files.path, data.id), eq(files.storagePath, data.id)))
+      .where(and(...conditions))
       .limit(1);
     file = byPath || null;
   }
   if (file) {
+    const updateConditions: any[] = [eq(files.id, file.id)];
+    if (orgId) updateConditions.push(eq(files.organizationId, orgId));
     return await useDrizzle()
       .update(files)
       .set({
         visibility: data.visibility,
         updatedAt: new Date(),
       })
-      .where(eq(files.id, file.id));
+      .where(and(...updateConditions));
   }
 };
 
@@ -1401,13 +1449,14 @@ export const getNestedFolders = async (bucketName: string, userId: string) => {
   const userDept = currentUser?.departmentId;
   const orgId = currentUser?.organizationId || "org_default";
 
-  // Let's get all folders in the database
+  // Let's get all folders in the database scoped to the user's organization
   const folders = await useDrizzle()
     .select()
     .from(files)
     .where(
       and(
         eq(files.bucketName, bucketName),
+        eq(files.organizationId, orgId),
         eq(files.type, "folder"),
         isNull(files.deletedAt)
       )
@@ -1581,13 +1630,17 @@ export const updateCount = async (id: string) => {
 
 export const getFilesRecursive = async (
   bucketName: string,
-  items: string[]
+  items: string[],
+  orgId?: string
 ) => {
+  if (!items.length) return [];
   const allIds: string[] = [];
+  const baseConds: any[] = [eq(files.bucketName, bucketName), inArray(files.id, items)];
+  if (orgId) baseConds.push(eq(files.organizationId, orgId));
   const response = await useDrizzle()
     .select()
     .from(files)
-    .where(and(eq(files.bucketName, bucketName), inArray(files.id, items)));
+    .where(and(...baseConds));
   if (response && response.length > 0) {
     const folderIds: string[] = [];
     response.forEach((item) => {
@@ -1595,19 +1648,17 @@ export const getFilesRecursive = async (
       allIds.push(item.id);
     });
     if (folderIds.length > 0) {
+      const childConds: any[] = [eq(files.bucketName, bucketName), inArray(files.parentId, folderIds)];
+      if (orgId) childConds.push(eq(files.organizationId, orgId));
       const children = await useDrizzle()
         .select()
         .from(files)
-        .where(
-          and(
-            eq(files.bucketName, bucketName),
-            inArray(files.parentId, folderIds)
-          )
-        );
+        .where(and(...childConds));
       if (children && children.length > 0) {
         const childrenIds = await getFilesRecursive(
           bucketName,
-          children?.map((item) => item.id) || []
+          children?.map((item) => item.id) || [],
+          orgId
         );
         if (childrenIds) {
           allIds.push(...childrenIds);
@@ -1618,30 +1669,33 @@ export const getFilesRecursive = async (
   return allIds;
 };
 
-export const deleteFiles = async (bucketName: string, items: string[]) => {
-  const allIds = await getFilesRecursive(bucketName, items);
+export const deleteFiles = async (bucketName: string, items: string[], orgId?: string) => {
+  const allIds = await getFilesRecursive(bucketName, items, orgId);
+  if (!allIds.length) {
+    return { success: true, deleted: 0 };
+  }
 
+  const alreadyConds: any[] = [
+    eq(files.bucketName, bucketName),
+    inArray(files.id, allIds),
+    isNotNull(files.deletedAt),
+  ];
+  if (orgId) alreadyConds.push(eq(files.organizationId, orgId));
   const alreadyTrashed = await useDrizzle()
     .select()
     .from(files)
-    .where(
-      and(
-        eq(files.bucketName, bucketName),
-        inArray(files.id, allIds),
-        isNotNull(files.deletedAt)
-      )
-    );
+    .where(and(...alreadyConds));
 
+  const notTrashedConds: any[] = [
+    eq(files.bucketName, bucketName),
+    inArray(files.id, allIds),
+    isNull(files.deletedAt),
+  ];
+  if (orgId) notTrashedConds.push(eq(files.organizationId, orgId));
   const notTrashed = await useDrizzle()
     .select()
     .from(files)
-    .where(
-      and(
-        eq(files.bucketName, bucketName),
-        inArray(files.id, allIds),
-        isNull(files.deletedAt)
-      )
-    );
+    .where(and(...notTrashedConds));
 
   const deletedAt = new Date();
 
@@ -1735,18 +1789,21 @@ export const deleteFiles = async (bucketName: string, items: string[]) => {
   return { success: true, deleted: allIds.length };
 };
 
-export const restoreFiles = async (bucketName: string, items: string[]) => {
-  const allIds = await getFilesRecursive(bucketName, items);
+export const restoreFiles = async (bucketName: string, items: string[], orgId?: string) => {
+  const allIds = await getFilesRecursive(bucketName, items, orgId);
+  if (!allIds.length) {
+    return { success: true, restored: 0 };
+  }
+  const trashedConds: any[] = [
+    eq(files.bucketName, bucketName),
+    inArray(files.id, allIds),
+    isNotNull(files.deletedAt),
+  ];
+  if (orgId) trashedConds.push(eq(files.organizationId, orgId));
   const trashedItems = await useDrizzle()
     .select()
     .from(files)
-    .where(
-      and(
-        eq(files.bucketName, bucketName),
-        inArray(files.id, allIds),
-        isNotNull(files.deletedAt),
-      ),
-    );
+    .where(and(...trashedConds));
 
   await Promise.all(
     trashedItems.map(async (item) => {
@@ -1781,11 +1838,13 @@ export const getTrashed = async (event: any, userId: string) => {
   const bucketName = params.bucket;
 
   const currentUser = await getUser(userId);
+  const orgId = currentUser?.organizationId || "org_default";
   const role = currentUser?.role;
   const userDept = currentUser?.departmentId;
 
   const filters = [];
   filters.push(eq(files.bucketName, bucketName));
+  filters.push(eq(files.organizationId, orgId));
   filters.push(isNotNull(files.deletedAt));
 
   if (bucketName === "org" && role !== "admin") {
@@ -2086,9 +2145,9 @@ export const getFolderRequestById = async (id: string) => {
   return result[0] ?? null;
 };
 
-export const moveItem = async (bucketName: string, itemId: string, targetParentId: string) => {
-  const item = (await getItemById(itemId)) || (await getFolder(itemId));
-  if (!item || item.bucketName !== bucketName) {
+export const moveItem = async (bucketName: string, itemId: string, targetParentId: string, orgId?: string) => {
+  const item = (await getItemById(itemId, orgId)) || (await getFolder(itemId, orgId));
+  if (!item || item.bucketName !== bucketName || (orgId && item.organizationId !== orgId)) {
     throw createError({ status: 404, message: "Item not found." });
   }
 
@@ -2098,7 +2157,7 @@ export const moveItem = async (bucketName: string, itemId: string, targetParentI
     const deptId = targetParentId.substring(5);
     parentPath = `${bucketName}/${deptId}`;
   } else if (targetParentId !== "root") {
-    const parentFolder = await getFolder(targetParentId);
+    const parentFolder = await getFolder(targetParentId, orgId);
     if (!parentFolder || parentFolder.type !== "folder") {
       throw createError({ status: 404, message: "Destination folder not found." });
     }
@@ -2112,6 +2171,8 @@ export const moveItem = async (bucketName: string, itemId: string, targetParentI
     const sourceStoragePath = getStoragePath(item);
     if (sourceStoragePath === item.path) await moveBlob(sourceStoragePath, newPath);
     else await copyBlob(sourceStoragePath, newPath);
+    const updateConds: any[] = [eq(files.id, itemId)];
+    if (orgId) updateConds.push(eq(files.organizationId, orgId));
     await useDrizzle()
       .update(files)
       .set({
@@ -2121,20 +2182,22 @@ export const moveItem = async (bucketName: string, itemId: string, targetParentI
         preview: item.type === "image" ? newPath : item.preview,
         updatedAt: new Date(),
       })
-      .where(eq(files.id, itemId));
+      .where(and(...updateConds));
   } else {
     // It's a folder - recursive move
     const oldPathPrefix = item.path;
     const newPathPrefix = newPath;
 
     // Fetch all descendants recursively
-    const allIds = await getFilesRecursive(bucketName, [itemId]);
+    const allIds = await getFilesRecursive(bucketName, [itemId], orgId);
 
     // Update all items (including the folder itself)
+    const selectConds: any[] = [inArray(files.id, allIds)];
+    if (orgId) selectConds.push(eq(files.organizationId, orgId));
     const dbItems = await useDrizzle()
       .select()
       .from(files)
-      .where(inArray(files.id, allIds));
+      .where(and(...selectConds));
 
     for (const dbItem of dbItems) {
       const relativePath = dbItem.path.substring(oldPathPrefix.length);
@@ -2176,9 +2239,9 @@ export const moveItem = async (bucketName: string, itemId: string, targetParentI
   return { success: true };
 };
 
-export const copyItem = async (bucketName: string, itemId: string, newName: string, userId: string) => {
-  const file = (await getItemById(itemId)) || (await getFolder(itemId));
-  if (!file || file.bucketName !== bucketName) {
+export const copyItem = async (bucketName: string, itemId: string, newName: string, userId: string, orgId?: string) => {
+  const file = (await getItemById(itemId, orgId)) || (await getFolder(itemId, orgId));
+  if (!file || file.bucketName !== bucketName || (orgId && file.organizationId !== orgId)) {
     throw createError({ status: 404, message: "File not found." });
   }
   if (file.type === "folder") {
@@ -2195,7 +2258,7 @@ export const copyItem = async (bucketName: string, itemId: string, newName: stri
   const newPath = cleanPath(`${pathParts.join("/")}/${normalizedName}`);
 
   // check if file already exists at target path
-  const existing = await getFile(bucketName, newPath);
+  const existing = await getFile(bucketName, newPath, undefined, orgId || file.organizationId);
   if (existing) {
     throw createError({ status: 400, message: "A file with this name already exists in this folder." });
   }
@@ -2223,6 +2286,7 @@ export const copyItem = async (bucketName: string, itemId: string, newName: stri
     preview: file.type === "image" ? newPath : null,
     visibility: file.visibility,
     organizationId: file.organizationId,
+    departmentId: file.departmentId ?? null,
     md5: file.md5,
     assetMetadata: file.assetMetadata,
     tags: file.tags,
@@ -2249,9 +2313,9 @@ export const copyItem = async (bucketName: string, itemId: string, newName: stri
   throw createError({ status: 500, message: "Failed to create copied file record." });
 };
 
-export const renameItem = async (bucketName: string, itemId: string, newName: string) => {
-  const item = (await getItemById(itemId)) || (await getFolder(itemId));
-  if (!item || item.bucketName !== bucketName) {
+export const renameItem = async (bucketName: string, itemId: string, newName: string, orgId?: string) => {
+  const item = (await getItemById(itemId, orgId)) || (await getFolder(itemId, orgId));
+  if (!item || item.bucketName !== bucketName || (orgId && item.organizationId !== orgId)) {
     throw createError({ status: 404, message: "Item not found." });
   }
 
@@ -2260,7 +2324,7 @@ export const renameItem = async (bucketName: string, itemId: string, newName: st
   const newPath = cleanPath(`${pathParts.join("/")}/${newName}`);
 
   // check if file/folder already exists at target path
-  const existing = await getFile(bucketName, newPath);
+  const existing = await getFile(bucketName, newPath, undefined, orgId || item.organizationId);
   if (existing) {
     throw createError({ status: 400, message: "An item with this name already exists." });
   }
@@ -2270,6 +2334,8 @@ export const renameItem = async (bucketName: string, itemId: string, newName: st
     const sourceStoragePath = getStoragePath(item);
     if (sourceStoragePath === item.path) await moveBlob(sourceStoragePath, newPath);
     else await copyBlob(sourceStoragePath, newPath);
+    const renameConds: any[] = [eq(files.id, itemId)];
+    if (orgId) renameConds.push(eq(files.organizationId, orgId));
     await useDrizzle()
       .update(files)
       .set({
@@ -2279,19 +2345,21 @@ export const renameItem = async (bucketName: string, itemId: string, newName: st
         preview: item.type === "image" ? newPath : item.preview,
         updatedAt: new Date(),
       })
-      .where(eq(files.id, itemId));
+      .where(and(...renameConds));
   } else {
     // Folder recursive rename
     const oldPathPrefix = item.path;
     const newPathPrefix = newPath;
 
     // Fetch descendants
-    const allIds = await getFilesRecursive(bucketName, [itemId]);
+    const allIds = await getFilesRecursive(bucketName, [itemId], orgId);
 
+    const selectConds: any[] = [inArray(files.id, allIds)];
+    if (orgId) selectConds.push(eq(files.organizationId, orgId));
     const dbItems = await useDrizzle()
       .select()
       .from(files)
-      .where(inArray(files.id, allIds));
+      .where(and(...selectConds));
 
     for (const dbItem of dbItems) {
       const relativePath = dbItem.path.substring(oldPathPrefix.length);
@@ -2742,9 +2810,18 @@ export const searchFilesWithFacets = async (
     isNull(files.deletedAt),
   ];
 
-  // Text search on name
+  // Text search across filename, path, tags, and metadata
   if (q) {
-    conditions.push(sql`LOWER(${files.name}) LIKE LOWER(${'%' + q + '%'})`);
+    const pattern = `%${q.toLowerCase()}%`;
+    conditions.push(
+      or(
+        like(sql`LOWER(${files.name})`, pattern),
+        like(sql`LOWER(COALESCE(${files.path}, ''))`, pattern),
+        like(sql`LOWER(COALESCE(${files.tags}, ''))`, pattern),
+        like(sql`LOWER(COALESCE(${files.customMetadata}, ''))`, pattern),
+        like(sql`LOWER(COALESCE(${files.assetMetadata}, ''))`, pattern),
+      )
+    );
   }
 
   // File type filter

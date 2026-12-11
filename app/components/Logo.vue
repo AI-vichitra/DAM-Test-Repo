@@ -1,6 +1,25 @@
+<script setup lang="ts">
+import { computed } from "vue";
+
+const props = defineProps<{
+  to?: string;
+}>();
+
+const { loggedIn, user } = useUserSession();
+
+const targetTo = computed(() => {
+  if (props.to) return props.to;
+  const u = user.value as any;
+  if (loggedIn.value && u?.approvalStatus === "active" && u?.organizationId && u?.organizationStatus !== "suspended") {
+    return "/";
+  }
+  return "/auth/signin";
+});
+</script>
+
 <template>
   <NuxtLink
-    to="/"
+    :to="targetTo"
     aria-label="DAM home"
     class="group inline-flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center border-r border-[var(--dam-line)] bg-primary-500 transition-colors hover:bg-primary-600"
   >

@@ -92,7 +92,7 @@ onMounted(() => {
       <UIcon name="lucide:loader-2" class="animate-spin text-3xl text-neutral-400" />
     </div>
 
-    <div v-else class="max-w-5xl mx-auto space-y-8">
+    <div v-else class="w-full space-y-8">
       <!-- Admin Department Selector -->
       <div v-if="isAdmin && departments.length > 0" class="flex items-center justify-between bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl p-4 shadow-sm">
         <div class="flex items-center gap-2">

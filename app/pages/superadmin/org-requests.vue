@@ -22,6 +22,7 @@ const handleAction = async (id: string, action: "approve" | "reject") => {
     rejectingId.value = null;
     rejectNote.value = "";
     refresh();
+    refreshNuxtData("superadmin-stats");
   } catch (e: any) {
     toast.add({ title: e?.data?.message ?? "Error", color: "error" });
   } finally {

@@ -112,32 +112,83 @@ onMounted(() => {
 // Department hierarchy management
 const newDeptName = ref("");
 const newDeptParentId = ref<string | null>(null);
+const savingDepartments = ref(false);
+const deptStatusMsg = ref<{ type: "success" | "error"; text: string } | null>(null);
 
-const addDepartment = () => {
-  if (!newDeptName.value.trim()) return;
-  const id = `dept_${Date.now()}`;
-  departments.value.push({
-    id,
-    name: newDeptName.value.trim(),
-    parentId: newDeptParentId.value || null,
-  });
-  newDeptName.value = "";
-  newDeptParentId.value = null;
+const persistDepartments = async (
+  nextDepartments: { id: string; name: string; parentId: string | null }[],
+  previousDepartments: { id: string; name: string; parentId: string | null }[],
+  successText: string,
+  includePermissions = false,
+) => {
+  savingDepartments.value = true;
+  deptStatusMsg.value = null;
+  try {
+    await $fetch("/api/organizations/settings", {
+      method: "PUT",
+      body: {
+        name: orgName.value?.trim() || undefined,
+        departments: nextDepartments,
+        ...(includePermissions ? { permissions: permissions.value } : {}),
+      },
+    });
+    const refreshTrigger = useState("files-refresh-trigger", () => 0);
+    refreshTrigger.value++;
+    deptStatusMsg.value = { type: "success", text: successText };
+    toast.add({ title: successText, color: "success" });
+    return true;
+  } catch (e: any) {
+    departments.value = previousDepartments;
+    const errMsg = e?.data?.message || e?.message || "Failed to save department changes";
+    deptStatusMsg.value = { type: "error", text: errMsg };
+    toast.add({ title: errMsg, color: "error" });
+    return false;
+  } finally {
+    savingDepartments.value = false;
+  }
 };
 
-const deleteDepartment = (id: string, event?: Event) => {
+const addDepartment = async () => {
+  const trimmedName = newDeptName.value.trim();
+  if (!trimmedName || savingDepartments.value) return;
+  const previousDepartments = departments.value.map((d) => ({ ...d }));
+  const id = `dept_${Date.now()}`;
+  const nextDepartments = [
+    ...departments.value,
+    {
+      id,
+      name: trimmedName,
+      parentId: newDeptParentId.value || null,
+    },
+  ];
+  departments.value = nextDepartments;
+  const ok = await persistDepartments(nextDepartments, previousDepartments, `Added department "${trimmedName}"`);
+  if (ok) {
+    newDeptName.value = "";
+    newDeptParentId.value = null;
+  }
+};
+
+const deleteDepartment = async (id: string, event?: Event) => {
   if (event) event.stopPropagation();
-  // Remove department and orphan child nodes or link them to root
-  departments.value = departments.value.filter((d) => d.id !== id).map((d) => {
-    if (d.parentId === id) {
-      return { ...d, parentId: null };
-    }
-    return d;
-  });
+  if (savingDepartments.value) return;
+  const previousDepartments = departments.value.map((d) => ({ ...d }));
+  const removed = departments.value.find((d) => d.id === id);
+  // Remove department and unlink child nodes to root
+  const nextDepartments = departments.value
+    .filter((d) => d.id !== id)
+    .map((d) => (d.parentId === id ? { ...d, parentId: null } : d));
+  departments.value = nextDepartments;
   // Switch selectedDeptId back to global if deleted
   if (selectedDeptId.value === id) {
     selectedDeptId.value = "global";
   }
+  await persistDepartments(
+    nextDepartments,
+    previousDepartments,
+    `Removed department${removed ? ` "${removed.name}"` : ""}`,
+    true,
+  );
 };
 
 const getRolePermissionsForSelected = (role: string) => {
@@ -316,7 +367,7 @@ const roleLabelMap: Record<string, string> = {
       <Icon name="lucide:loader" class="animate-spin size-8 text-neutral-400" />
     </div>
 
-    <div v-else class="max-w-5xl mx-auto space-y-8">
+    <div v-else class="w-full space-y-8">
       <!-- Org Name -->
         <section class="bg-[var(--dam-panel-solid)] border border-[var(--dam-line)] text-[var(--dam-ink)] rounded-2xl p-6 space-y-4 shadow-[var(--dam-shadow-soft)]">
           <div class="flex items-center justify-between">
@@ -344,15 +395,15 @@ const roleLabelMap: Record<string, string> = {
                 :disabled="savingName || !orgName?.trim()"
                 class="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-500 hover:bg-primary-600 text-white font-semibold text-sm shadow-md shadow-primary-500/20 transition-all disabled:opacity-50 cursor-pointer shrink-0"
                 @click="saveOrgName"
-                title="Press Enter or click to update organization name"
+                title="Save organization name"
               >
                 <div v-if="savingName" class="size-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                <Icon v-else name="lucide:corner-down-left" class="size-4" />
-                <span>Enter</span>
+                <Icon v-else name="lucide:save" class="size-4" />
+                <span>Save</span>
               </button>
             </div>
             <p class="text-[11px] text-[var(--dam-muted)] mt-1.5">
-              Type the new name and press <kbd class="px-1.5 py-0.5 rounded bg-[var(--dam-panel-raised)] border border-[var(--dam-line)] font-mono text-[10px]">Enter ↵</kbd> or click the button to save.
+              Type the new name and press <kbd class="px-1.5 py-0.5 rounded bg-[var(--dam-panel-raised)] border border-[var(--dam-line)] font-mono text-[10px]">Enter ↵</kbd> or click Save to update.
             </p>
           </div>
         </section>
@@ -383,7 +434,12 @@ const roleLabelMap: Record<string, string> = {
               <h3 class="text-sm font-semibold text-[var(--dam-ink)]">Add Department / Sub-team</h3>
               <div class="space-y-4">
                 <UFormField label="Department Name">
-                  <UInput v-model="newDeptName" placeholder="e.g. Graphic Team" class="w-full" />
+                  <UInput
+                    v-model="newDeptName"
+                    placeholder="e.g. Graphic Team"
+                    class="w-full"
+                    @keydown.enter.prevent="addDepartment"
+                  />
                 </UFormField>
                 
                 <UFormField label="Works Under (Parent Department)">
@@ -398,9 +454,25 @@ const roleLabelMap: Record<string, string> = {
                   </select>
                 </UFormField>
 
-                <UButton color="primary" variant="solid" @click="addDepartment" icon="lucide:plus">
+                <UButton
+                  color="primary"
+                  variant="solid"
+                  icon="lucide:plus"
+                  :loading="savingDepartments"
+                  :disabled="!newDeptName.trim() || savingDepartments"
+                  @click="addDepartment"
+                >
                   Add Team
                 </UButton>
+                <p
+                  v-if="deptStatusMsg"
+                  :class="[
+                    'text-xs font-medium',
+                    deptStatusMsg.type === 'error' ? 'text-red-500' : 'text-emerald-500',
+                  ]"
+                >
+                  {{ deptStatusMsg.text }}
+                </p>
               </div>
             </div>
 

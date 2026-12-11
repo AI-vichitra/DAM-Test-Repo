@@ -298,7 +298,7 @@ const save = async () => {
     description="Define file naming templates, allowed file format extensions, and folder structure policies for your organization."
     icon="lucide:tag"
   >
-    <div class="max-w-5xl mx-auto space-y-8">
+    <div class="w-full space-y-8">
       <!-- Department Selector Bar -->
       <div v-if="isAdmin && deptOptions.length > 0" class="bg-[var(--dam-panel-solid)] border border-[var(--dam-line)] p-4 rounded-2xl flex items-center justify-between gap-4 shadow-sm">
         <div class="flex items-center gap-3 flex-1">

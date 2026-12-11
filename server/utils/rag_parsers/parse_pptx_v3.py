@@ -3,12 +3,21 @@ import argparse
 import base64
 import time
 import json
+import shutil
+import subprocess
 import tempfile
 import traceback
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 import anthropic
+
+try:
+    import fitz  # PyMuPDF
+    PYMUPDF_AVAILABLE = True
+except ImportError:
+    PYMUPDF_AVAILABLE = False
 
 try:
     import win32com.client
@@ -100,28 +109,94 @@ def image_to_base64_media_type(image_path):
         media_type = "image/webp"
     return media_type, b64_data
 
+def _find_libreoffice_binary():
+    """Find soffice / libreoffice executable on Linux, macOS, or Windows."""
+    for name in ("soffice", "libreoffice"):
+        found = shutil.which(name)
+        if found:
+            return found
+    for candidate in (
+        "/usr/bin/soffice",
+        "/usr/bin/libreoffice",
+        "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+        r"C:\Program Files\LibreOffice\program\soffice.exe",
+        r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
+    ):
+        if os.path.exists(candidate):
+            return candidate
+    return None
+
+
+def _export_slides_via_libreoffice(abs_ppt_path, abs_out_dir):
+    """Cross-platform slide image export: PPTX -> PDF via LibreOffice headless -> JPG via PyMuPDF."""
+    soffice = _find_libreoffice_binary()
+    if not soffice:
+        raise RuntimeError("Neither PowerPoint COM nor LibreOffice ('soffice') is available.")
+    if not PYMUPDF_AVAILABLE:
+        raise RuntimeError("PyMuPDF (fitz) is required to render LibreOffice PDF slides to images.")
+
+    with tempfile.TemporaryDirectory() as lo_tmp:
+        profile_dir = os.path.join(lo_tmp, "profile")
+        os.makedirs(profile_dir, exist_ok=True)
+        profile_uri = Path(profile_dir).as_uri()
+        cmd = [
+            soffice,
+            "--headless",
+            "--nologo",
+            "--nofirststartwizard",
+            f"-env:UserInstallation={profile_uri}",
+            "--convert-to",
+            "pdf",
+            "--outdir",
+            lo_tmp,
+            abs_ppt_path,
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        if res.returncode != 0:
+            raise RuntimeError(f"LibreOffice conversion failed ({res.returncode}): {res.stderr.strip() or res.stdout.strip()}")
+
+        stem = os.path.splitext(os.path.basename(abs_ppt_path))[0]
+        pdf_path = os.path.join(lo_tmp, f"{stem}.pdf")
+        if not os.path.exists(pdf_path):
+            pdfs = [f for f in os.listdir(lo_tmp) if f.lower().endswith(".pdf")]
+            if not pdfs:
+                raise RuntimeError("LibreOffice produced no PDF output.")
+            pdf_path = os.path.join(lo_tmp, pdfs[0])
+
+        slide_paths = {}
+        matrix = fitz.Matrix(150 / 72.0, 150 / 72.0)
+        with fitz.open(pdf_path) as doc:
+            for i, page in enumerate(doc, start=1):
+                pix = page.get_pixmap(matrix=matrix, alpha=False)
+                out_path = os.path.join(abs_out_dir, f"slide_{i}.jpg")
+                pix.save(out_path, jpg_quality=85)
+                slide_paths[i] = out_path
+        return slide_paths
+
+
 def export_all_slides_as_images(ppt_path, output_dir):
-    """Exports all slides at once to avoid opening/closing PPT repeatedly."""
-    if not WIN32_AVAILABLE:
-        raise Exception("win32com.client is not available.")
-    
-    powerpoint = win32com.client.Dispatch("PowerPoint.Application")
+    """Exports all slides to JPG images using PowerPoint COM on Windows or LibreOffice headless + PyMuPDF."""
     abs_ppt_path = os.path.abspath(ppt_path)
     abs_out_dir = os.path.abspath(output_dir)
-    
     os.makedirs(abs_out_dir, exist_ok=True)
-    
-    presentation = powerpoint.Presentations.Open(abs_ppt_path, ReadOnly=True, WithWindow=False)
-    slide_paths = {}
-    try:
-        for i, slide in enumerate(presentation.Slides, start=1):
-            out_path = os.path.join(abs_out_dir, f"slide_{i}.jpg")
-            slide.Export(out_path, "JPG")
-            slide_paths[i] = out_path
-    finally:
-        presentation.Close()
-    
-    return slide_paths
+
+    if WIN32_AVAILABLE:
+        try:
+            powerpoint = win32com.client.Dispatch("PowerPoint.Application")
+            presentation = powerpoint.Presentations.Open(abs_ppt_path, ReadOnly=True, WithWindow=False)
+            slide_paths = {}
+            try:
+                for i, slide in enumerate(presentation.Slides, start=1):
+                    out_path = os.path.join(abs_out_dir, f"slide_{i}.jpg")
+                    slide.Export(out_path, "JPG")
+                    slide_paths[i] = out_path
+            finally:
+                presentation.Close()
+            return slide_paths
+        except Exception as com_err:
+            print(f"[WARNING] PowerPoint COM export failed ({com_err}); falling back to LibreOffice...")
+
+    return _export_slides_via_libreoffice(abs_ppt_path, abs_out_dir)
 
 
 # =============================================================================
@@ -249,7 +324,7 @@ def process_pptx(ppt_path, anthropic_key, model, max_workers, use_batch):
     with tempfile.TemporaryDirectory() as tmpdir:
         slide_image_paths = {}
         if slides_with_visuals:
-            print("\nExporting visual slides to images using PowerPoint COM...")
+            print("\nExporting visual slides to images...")
             try:
                 slide_image_paths = export_all_slides_as_images(ppt_path, tmpdir)
             except Exception as e:

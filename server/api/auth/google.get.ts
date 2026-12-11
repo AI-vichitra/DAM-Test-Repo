@@ -4,6 +4,7 @@ import { useDrizzle } from "~~/server/utils/drizzle";
 import { eq } from "drizzle-orm";
 import { ulid } from "ulidx";
 import { saveGcsOAuthTokens } from "~~/server/utils/byosStorage";
+import { autoAcceptPendingInviteForUser } from "~~/server/utils/inviteAutoAccept";
 
 const oauthHandler = defineOAuthGoogleEventHandler({
   config: {
@@ -80,6 +81,19 @@ const oauthHandler = defineOAuthGoogleEventHandler({
         expiresAt
       );
       return sendRedirect(event, "/auth/complete-profile?gcs=connected");
+    }
+
+    // Auto-detect & redeem pending invitation matching this user's email
+    if (!authUser.organizationId || authUser.approvalStatus === "needs_profile") {
+      const invitedUser = await autoAcceptPendingInviteForUser({
+        id: authUser.id,
+        email: authUser.email,
+      });
+      if (invitedUser) {
+        deleteCookie(event, "invite_token");
+        await setUserSession(event, { user: invitedUser });
+        return sendRedirect(event, "/");
+      }
     }
 
     const inviteToken = getCookie(event, "invite_token");

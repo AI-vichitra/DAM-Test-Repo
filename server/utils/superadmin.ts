@@ -1,15 +1,20 @@
+import { randomBytes } from "node:crypto";
+
 /**
  * Super Admin utility — validates the superadmin session cookie.
  * All superadmin API routes must call requireSuperAdmin(event) first.
  */
 
-const FALLBACK_SESSION_PASSWORD = "super-admin-session-fallback-key-2024-dam";
+let ephemeralSessionPassword: string | null = null;
 
 const getSessionPassword = () => {
   const envPwd = process.env.SUPERADMIN_SESSION_PASSWORD;
   // useSession requires at least 32 characters
   if (envPwd && envPwd.length >= 32) return envPwd;
-  return FALLBACK_SESSION_PASSWORD;
+  if (!ephemeralSessionPassword) {
+    ephemeralSessionPassword = randomBytes(32).toString("hex");
+  }
+  return ephemeralSessionPassword;
 };
 
 export const requireSuperAdmin = async (event: any) => {

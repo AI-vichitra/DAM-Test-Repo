@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { useBucket } from "~/composables/useBucket";
 import { useToast } from "~/composables/useToast";
 
@@ -8,9 +8,33 @@ const { bucket } = useBucket();
 const route = useRoute();
 const bucketName = computed(() => (route.params.bucket as string) || bucket.value?.name || "org");
 
+const switcherRef = ref<HTMLElement | null>(null);
 const isOpen = ref(false);
 const searchQuery = ref("");
 const switchingId = ref<string | null>(null);
+
+const onDocumentPointerDown = (event: PointerEvent) => {
+  if (!isOpen.value) return;
+  if (switcherRef.value && !switcherRef.value.contains(event.target as Node)) {
+    isOpen.value = false;
+  }
+};
+
+const onDocumentKeydown = (event: KeyboardEvent) => {
+  if (event.key === "Escape" && isOpen.value) {
+    isOpen.value = false;
+  }
+};
+
+onMounted(() => {
+  document.addEventListener("pointerdown", onDocumentPointerDown, true);
+  document.addEventListener("keydown", onDocumentKeydown);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener("pointerdown", onDocumentPointerDown, true);
+  document.removeEventListener("keydown", onDocumentKeydown);
+});
 
 // Modal state for creating a new client organization
 const isCreateModalOpen = ref(false);
@@ -112,13 +136,13 @@ const handleCreateOrg = async () => {
 </script>
 
 <template>
-  <div class="relative shrink-0">
+  <div ref="switcherRef" class="relative shrink-0">
     <!-- Trigger Button -->
     <button
       type="button"
       class="group flex h-10 items-center gap-2 rounded-xl border border-[var(--dam-line)] bg-[var(--dam-panel-raised)] px-3 text-xs font-semibold text-[var(--dam-ink)] transition-all hover:border-primary-500/50 hover:bg-[var(--dam-panel)] shadow-xs cursor-pointer max-w-[220px] sm:max-w-[260px]"
       :title="`Current Client Workspace: ${currentOrg?.name || 'Organization'}`"
-      @click="isOpen = !isOpen"
+      @click.stop="isOpen = !isOpen"
     >
       <div class="flex size-6 shrink-0 items-center justify-center rounded-lg bg-primary-500/10 text-primary-500 group-hover:bg-primary-500 group-hover:text-white transition-colors">
         <Icon name="lucide:building-2" class="size-3.5" />
@@ -139,13 +163,6 @@ const handleCreateOrg = async () => {
         :class="{ 'rotate-180 text-primary-500': isOpen }"
       />
     </button>
-
-    <!-- Backdrop -->
-    <div
-      v-if="isOpen"
-      class="fixed inset-0 z-40"
-      @click="isOpen = false"
-    />
 
     <!-- Dropdown Menu -->
     <Transition

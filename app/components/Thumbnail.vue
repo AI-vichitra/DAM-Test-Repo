@@ -266,12 +266,14 @@ const gridItems = computed(() => {
     </div>
     <div class="relative min-h-0 flex-1 overflow-hidden pointer-events-none select-none bg-white">
       <ClientOnly>
-        <component
-          :is="VueOfficeExcel"
-          :src="inlineUrl"
-          class="w-[140%] h-[140%] scale-[0.71] origin-top-left border-0"
-          @error="mediaFailed = true"
-        />
+        <div class="dam-office-thumb-stage w-[420%] h-[420%] scale-[0.238] origin-top-left overflow-hidden bg-white">
+          <component
+            :is="VueOfficeExcel"
+            :src="inlineUrl"
+            class="w-full h-full border-0"
+            @error="mediaFailed = true"
+          />
+        </div>
       </ClientOnly>
     </div>
   </div>
@@ -292,12 +294,14 @@ const gridItems = computed(() => {
     </div>
     <div class="relative min-h-0 flex-1 overflow-hidden pointer-events-none select-none bg-white">
       <ClientOnly>
-        <component
-          :is="VueOfficeDocx"
-          :src="inlineUrl"
-          class="w-[140%] h-[140%] scale-[0.71] origin-top-left border-0"
-          @error="mediaFailed = true"
-        />
+        <div class="dam-office-thumb-stage w-[420%] h-[420%] scale-[0.238] origin-top-left overflow-hidden bg-white">
+          <component
+            :is="VueOfficeDocx"
+            :src="inlineUrl"
+            class="w-full h-full border-0"
+            @error="mediaFailed = true"
+          />
+        </div>
       </ClientOnly>
     </div>
   </div>
@@ -318,12 +322,14 @@ const gridItems = computed(() => {
     </div>
     <div class="relative min-h-0 flex-1 overflow-hidden pointer-events-none select-none bg-white">
       <ClientOnly>
-        <component
-          :is="VueOfficePptx"
-          :src="inlineUrl"
-          class="w-[140%] h-[140%] scale-[0.71] origin-top-left border-0"
-          @error="mediaFailed = true"
-        />
+        <div class="dam-office-thumb-stage w-[420%] h-[420%] scale-[0.238] origin-top-left overflow-hidden bg-white">
+          <component
+            :is="VueOfficePptx"
+            :src="inlineUrl"
+            class="w-full h-full border-0"
+            @error="mediaFailed = true"
+          />
+        </div>
       </ClientOnly>
     </div>
   </div>
@@ -368,10 +374,36 @@ const gridItems = computed(() => {
     <Icon
       :name="fileIcon(file.contentType || file.type)"
       :class="[
-        layout === 'col' ? 'size-20' : 'size-12',
+        layout === 'col' ? 'size-12' : 'size-9',
         (file.type === 'folder' || file.contentType === 'folder') ? 'text-amber-500 fill-amber-500/20' : 'text-[var(--dam-muted)]'
       ]"
     />
     <span v-if="mediaFailed" class="text-center text-[10px] text-neutral-500">Preview unavailable</span>
   </div>
 </template>
+
+<style scoped>
+.dam-office-thumb-stage :deep(*) {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+.dam-office-thumb-stage :deep(*::-webkit-scrollbar) {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+.dam-office-thumb-stage :deep(.docx-wrapper),
+.dam-office-thumb-stage :deep(.x-spreadsheet),
+.dam-office-thumb-stage :deep(.pptx-wrapper) {
+  background: #ffffff !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+.dam-office-thumb-stage :deep(.docx-wrapper > section.docx) {
+  margin: 0 !important;
+  width: 100% !important;
+  min-height: 100% !important;
+  box-shadow: none !important;
+  padding: 24px !important;
+}
+</style>

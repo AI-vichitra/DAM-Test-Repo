@@ -187,7 +187,7 @@ const goToFolder = (folderId: string) => {
 
 <template>
   <AppMain title="Client Folders" description="Create and manage pre-configured client folder structures in the organization's shared drive.">
-    <div class="w-full max-w-5xl mx-auto space-y-8">
+    <div class="w-full space-y-8">
       <!-- Loading Skeletons -->
       <div v-if="loadingFolders" class="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
         <div

@@ -47,7 +47,9 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="min-h-screen flex items-center justify-center bg-gradient-to-br from-neutral-950 via-neutral-900 to-neutral-950 px-4">
+  <div class="min-h-screen flex flex-col bg-gradient-to-br from-neutral-950 via-neutral-900 to-neutral-950">
+    <GuestTopbar />
+    <div class="flex-1 flex items-center justify-center px-4 py-8">
     <div class="w-full max-w-md text-center">
       <Logo class="mx-auto mb-8" />
 
@@ -82,17 +84,33 @@ onUnmounted(() => {
           <p class="text-xs text-neutral-500">
             Contact your Department Head if you need urgent access.
           </p>
-          <UButton
-            variant="ghost"
-            color="neutral"
-            size="sm"
-            class="w-full justify-center text-neutral-400"
-            @click="logout"
-          >
-            Sign out
-          </UButton>
+          <div class="flex items-center justify-center gap-3 pt-1">
+            <NuxtLink
+              to="/auth/complete-profile"
+              class="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-300 hover:text-white border border-neutral-800 hover:border-neutral-700 bg-neutral-950/60 px-3 py-1.5 rounded-lg transition-colors"
+            >
+              <Icon name="lucide:arrow-left" class="w-3.5 h-3.5" />
+              Back to Setup
+            </NuxtLink>
+            <NuxtLink
+              to="/auth/signin"
+              class="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-400 hover:text-white px-3 py-1.5 rounded-lg transition-colors"
+            >
+              Landing Page
+            </NuxtLink>
+            <UButton
+              variant="ghost"
+              color="neutral"
+              size="sm"
+              class="text-neutral-400"
+              @click="logout"
+            >
+              Sign out
+            </UButton>
+          </div>
         </div>
       </div>
+    </div>
     </div>
   </div>
 </template>

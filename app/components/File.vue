@@ -92,10 +92,10 @@ const handleCheckboxClick = (event: MouseEvent) => {
     <div
       :draggable="isDraggable"
       :class="[
-        'dam-asset-card group relative flex w-full cursor-pointer overflow-hidden rounded-2xl border border-[var(--dam-line)] bg-[var(--dam-panel)] transition duration-300 hover:-translate-y-1 hover:border-primary-500/55 hover:shadow-[var(--dam-shadow)]',
-        selected && 'border-primary-500 ring-1 ring-primary-500',
+        'dam-asset-card group relative flex w-full cursor-pointer overflow-hidden rounded-2xl border border-[var(--dam-line)] bg-[var(--dam-panel)] transition-colors duration-150 hover:border-blue-400/60',
+        selected && 'border-blue-500 ring-2 ring-blue-500',
         dir === 'row' ? 'flex-row' : 'flex-col',
-        isDropActive && 'ring-2 ring-primary-500 border-primary-500 scale-[1.02] shadow-xl',
+        isDropActive && 'ring-2 ring-blue-500 border-blue-500',
       ]"
       @click.stop="handleCardClick"
       @dblclick.stop.prevent="handleCardDblClick"
@@ -109,23 +109,22 @@ const handleCheckboxClick = (event: MouseEvent) => {
       <button
         type="button"
         :class="[
-          'absolute right-2.5 top-2.5 z-[12] flex size-6 items-center justify-center rounded-lg border transition-all duration-200 shadow-md cursor-pointer',
+          'absolute right-2.5 top-2.5 z-[12] flex size-6 items-center justify-center rounded-lg border transition-all duration-200 cursor-pointer',
           selected
-            ? 'bg-indigo-600 border-indigo-400 text-white scale-100 opacity-100 ring-2 ring-indigo-400/40 shadow-indigo-500/40'
-            : 'bg-black/60 border-white/50 text-white/80 opacity-0 group-hover:opacity-100 hover:bg-indigo-600/90 hover:border-indigo-300 hover:text-white hover:scale-110 backdrop-blur-sm',
+            ? 'bg-blue-600 border-blue-400 text-white scale-100 opacity-100 ring-2 ring-blue-400/40'
+            : 'bg-black/60 border-white/50 text-white/80 opacity-0 group-hover:opacity-100 hover:bg-blue-600/90 hover:border-blue-300 hover:text-white hover:scale-110 backdrop-blur-sm',
         ]"
         :title="selected ? 'Deselect item' : 'Select multiple items'"
         @click.stop.prevent="handleCheckboxClick"
       >
         <Icon v-if="selected" name="lucide:check" class="size-4 stroke-[3]" />
-        <div v-else class="size-2.5 rounded-xs border border-white/80 bg-white/20" />
       </button>
 
       <div
         :class="[
           'dam-asset-media relative overflow-hidden',
-          dir === 'row' ? 'aspect-auto min-h-32 w-48 shrink-0' : 'aspect-[16/10] min-h-[250px] w-full',
-          selected ? 'bg-primary-100 dark:bg-primary-950' : 'bg-neutral-100 dark:bg-[#0b0c0e]',
+          dir === 'row' ? 'aspect-auto min-h-24 w-36 shrink-0' : 'aspect-[16/10] min-h-[136px] w-full',
+          selected ? 'bg-blue-50 dark:bg-blue-950/30' : 'bg-neutral-100 dark:bg-[#0b0c0e]',
         ]"
       >
         <Thumbnail :file="file" :layout="dir" />
@@ -162,24 +161,24 @@ const handleCheckboxClick = (event: MouseEvent) => {
       </div>
       <div
         :class="[
-          'flex min-w-0 grow items-center gap-3 border-t border-[var(--dam-line)] p-4',
-          selected ? 'bg-primary-500 text-white' : 'bg-[var(--dam-panel)] text-[var(--dam-ink)]',
+          'flex min-w-0 grow items-center gap-2.5 border-t border-[var(--dam-line)] p-3',
+          selected ? 'bg-blue-600 text-white' : 'bg-[var(--dam-panel)] text-[var(--dam-ink)]',
         ]"
       >
         <div class="min-w-0 grow">
           <NuxtLink
             v-if="isFolderItem(file) && !file.deletedAt"
             :to="`/${route.params.bucket || 'org'}/${file.id}`"
-            class="line-clamp-1 break-all text-sm font-bold tracking-[-0.01em] hover:underline"
+            class="line-clamp-1 break-all text-xs font-bold tracking-[-0.01em] hover:underline"
             :title="file.name"
             @click.stop
           >
             {{ file.name || "Untitled folder" }}
           </NuxtLink>
-          <div v-else class="line-clamp-1 break-all text-sm font-bold tracking-[-0.01em]" :title="file.name">
+          <div v-else class="line-clamp-1 break-all text-xs font-bold tracking-[-0.01em]" :title="file.name">
             {{ file.name || "Untitled asset" }}
           </div>
-          <div class="mt-1 line-clamp-1 break-all text-[11px] font-semibold uppercase tracking-[0.08em] opacity-60">{{ summary }}</div>
+          <div class="mt-0.5 line-clamp-1 break-all text-[10px] font-semibold uppercase tracking-[0.06em] opacity-60">{{ summary }}</div>
           <div v-if="file.deletedAt" class="mt-1 text-right text-[10px] uppercase opacity-70">{{ formatTimeAgo(new Date(file.deletedAt)) }}</div>
         </div>
         <template v-if="!file.deletedAt">

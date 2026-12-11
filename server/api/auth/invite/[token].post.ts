@@ -1,13 +1,13 @@
-import { eq, and } from "drizzle-orm";
-import { ulid } from "ulidx";
-import { deptInvites, users, userOrganizations, userDepartmentAccess } from "~~/server/database/schema";
+import { eq } from "drizzle-orm";
+import { deptInvites } from "~~/server/database/schema";
 import { useDrizzle } from "~~/server/utils/drizzle";
 import { getUser } from "~~/server/utils/db";
+import { redeemInviteRecord } from "~~/server/utils/inviteAutoAccept";
 
 export default defineEventHandler(async (event) => {
   const token = getRouterParam(event, "token");
   if (!token) {
-    throw createError({ status: 400, message: "Token is required." });
+    throw createError({ statusCode: 400, message: "Token is required." });
   }
 
   const { user } = await requireUserSession(event);
@@ -17,70 +17,49 @@ export default defineEventHandler(async (event) => {
   const [invite] = await db
     .select()
     .from(deptInvites)
-    .where(and(eq(deptInvites.token, token), eq(deptInvites.status, "pending")));
+    .where(eq(deptInvites.token, token));
 
   if (!invite) {
-    throw createError({ status: 404, message: "Invitation not found or already accepted." });
+    throw createError({ statusCode: 404, message: "Invitation not found." });
   }
 
-  if (new Date(invite.expiresAt).getTime() < Date.now()) {
+  if (invite.status === "accepted") {
+    throw createError({ statusCode: 400, message: "This invitation has already been accepted." });
+  }
+
+  if (invite.status !== "pending") {
+    throw createError({ statusCode: 400, message: "This invitation is no longer valid." });
+  }
+
+  const expiresAtMs = new Date(invite.expiresAt).getTime();
+  if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) {
     await db
       .update(deptInvites)
       .set({ status: "expired" })
       .where(eq(deptInvites.id, invite.id));
-    throw createError({ status: 400, message: "Invitation link has expired." });
+    throw createError({ statusCode: 410, message: "Invitation link has expired." });
   }
 
-  const assignedRole = (invite as any).role || "team_member";
+  const currentUserRecord = await getUser(user.id);
+  const authenticatedEmail = String(currentUserRecord?.email || user.email || "")
+    .trim()
+    .toLowerCase();
+  const invitedEmail = String(invite.email || "")
+    .trim()
+    .toLowerCase();
 
-  // Update user role, organization, and department
-  await db
-    .update(users)
-    .set({
-      role: assignedRole,
-      departmentId: invite.departmentId,
-      organizationId: invite.organizationId,
-      approvalStatus: "active",
-      status: "active",
-    })
-    .where(eq(users.id, user.id));
-
-  // Ensure user_organizations mapping exists
-  try {
-    await db
-      .insert(userOrganizations)
-      .values({
-        id: ulid(),
-        userId: user.id,
-        organizationId: invite.organizationId,
-        role: assignedRole,
-      })
-      .onConflictDoNothing();
-  } catch {}
-
-  // Ensure department access mapping exists if department specified
-  if (invite.departmentId && invite.departmentId !== "global") {
-    try {
-      await db
-        .insert(userDepartmentAccess)
-        .values({
-          id: ulid(),
-          userId: user.id,
-          organizationId: invite.organizationId,
-          departmentId: invite.departmentId,
-        })
-        .onConflictDoNothing();
-    } catch {}
+  if (!authenticatedEmail || !invitedEmail || authenticatedEmail !== invitedEmail) {
+    throw createError({
+      statusCode: 403,
+      message: `This invitation was sent to ${invite.email}. Please sign in with that email address to accept it.`,
+    });
   }
 
-  // Mark invite as accepted
-  await db
-    .update(deptInvites)
-    .set({ status: "accepted" })
-    .where(eq(deptInvites.id, invite.id));
+  const updatedUser = await redeemInviteRecord(invite, {
+    id: user.id,
+    email: authenticatedEmail,
+  });
 
-  // Refresh user session info
-  const updatedUser = await getUser(user.id);
   if (updatedUser) {
     await setUserSession(event, { user: updatedUser });
   }

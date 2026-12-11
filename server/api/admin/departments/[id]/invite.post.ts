@@ -4,6 +4,7 @@ import { useDrizzle } from "~~/server/utils/drizzle";
 import { ulid } from "ulidx";
 import { randomUUID } from "crypto";
 import { getApprovedUser } from "~~/server/utils/permission";
+import { sendOrgInviteEmailDetailed } from "~~/server/utils/mailer";
 
 export default defineEventHandler(async (event) => {
   const user = await getApprovedUser(event);
@@ -98,16 +99,19 @@ export default defineEventHandler(async (event) => {
   }
 
   const token = randomUUID();
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
+  const rawHours = Number(body?.expiresInHours);
+  const expiresInHours = Number.isFinite(rawHours) ? Math.min(720, Math.max(1, Math.round(rawHours))) : 168;
+  const expiresAt = new Date(Date.now() + expiresInHours * 60 * 60 * 1000);
 
   const inviteRole = body?.role && ["admin", "dept_head", "team_lead", "team_member", "guest"].includes(body.role)
     ? body.role
     : "dept_head";
 
+  const targetOrgId = user.organizationId || dept.organizationId || "org_default";
   const inviteId = ulid();
   await db.insert(deptInvites).values({
     id: inviteId,
-    organizationId: user.organizationId || dept.organizationId || "org_default",
+    organizationId: targetOrgId,
     departmentId: dept.id,
     role: inviteRole,
     email,
@@ -117,15 +121,38 @@ export default defineEventHandler(async (event) => {
     createdAt: new Date(),
   });
 
+  // Resolve Organization Name for email
+  let orgName = "Organization";
+  const [org] = await db
+    .select({ name: organizations.name })
+    .from(organizations)
+    .where(eq(organizations.id, targetOrgId))
+    .limit(1);
+  if (org?.name) orgName = org.name;
+
   // Dynamically resolve active request host and protocol
-  const requestHost = getRequestHeader(event, "x-forwarded-host") || getRequestHeader(event, "host") || "localhost:3000";
+  const requestHost = getRequestHeader(event, "x-forwarded-host") || getRequestHeader(event, "host") || "127.0.0.1:3000";
   const protocol = getRequestHeader(event, "x-forwarded-proto") || (requestHost.includes("localhost") || requestHost.includes("127.0.0.1") ? "http" : "https");
   const host = process.env.NUXT_PUBLIC_SITE_URL || `${protocol}://${requestHost}`;
   const inviteUrl = `${host}/auth/invite?token=${token}`;
+
+  const mailResult = await sendOrgInviteEmailDetailed({
+    sender: { name: user.name, email: user.email },
+    organizationName: orgName,
+    recipientEmail: email,
+    inviteUrl,
+    expiresAt,
+    role: inviteRole,
+    departmentName: dept.name,
+  });
 
   return {
     success: true,
     inviteId,
     inviteUrl,
+    expiresAt: expiresAt.toISOString(),
+    sentViaSmtp: mailResult.sent,
+    smtpConfigured: mailResult.configured,
+    smtpError: mailResult.error,
   };
 });

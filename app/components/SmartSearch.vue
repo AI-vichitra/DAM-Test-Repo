@@ -199,30 +199,31 @@ const formatDate = (d?: string) => {
         v-if="open"
         class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
         id="smart-search-overlay"
+        @keydown.escape.prevent="open = false"
       >
         <!-- Backdrop -->
         <div
-          class="absolute inset-0 bg-black/60 backdrop-blur-sm"
+          class="absolute inset-0 bg-slate-950/50 dark:bg-black/65 backdrop-blur-sm"
           @click="open = false"
         />
 
         <!-- Dialog -->
         <div
-          class="relative z-10 flex h-[min(44rem,calc(100dvh-1rem))] min-h-0 w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0b0f19] text-white shadow-2xl sm:h-[min(44rem,calc(100dvh-2rem))]"
+          class="relative z-10 flex h-[min(44rem,calc(100dvh-1rem))] min-h-0 w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-[var(--dam-line)] bg-[var(--dam-panel-solid)] text-[var(--dam-ink)] shadow-2xl sm:h-[min(44rem,calc(100dvh-2rem))]"
         >
           <!-- Search Input Row -->
           <div
-            class="flex shrink-0 items-center gap-3 border-b border-white/10 bg-[#0d1220] px-4 py-3 sm:px-5 sm:py-4"
+            class="flex shrink-0 items-center gap-3 border-b border-[var(--dam-line)] bg-[var(--dam-panel-raised)] px-4 py-3 sm:px-5 sm:py-4"
           >
             <div class="relative flex-shrink-0">
               <Icon
                 v-if="!loading"
                 name="lucide:search"
-                class="size-5 text-neutral-400"
+                class="size-5 text-[var(--dam-muted)]"
               />
               <div
                 v-else
-                class="size-5 rounded-full border-2 border-primary-400 border-t-transparent animate-spin"
+                class="size-5 rounded-full border-2 border-primary-500 border-t-transparent animate-spin"
               />
             </div>
             <input
@@ -230,10 +231,11 @@ const formatDate = (d?: string) => {
               v-model="searchTerm"
               type="text"
               placeholder="Search anything - files, content, topics..."
-              class="flex-1 bg-transparent text-white text-base outline-none placeholder-neutral-400 caret-primary-400 font-medium"
+              class="flex-1 bg-transparent text-[var(--dam-ink)] text-base outline-none placeholder-[var(--dam-muted)] caret-primary-500 font-medium"
               id="smart-search-input"
               autocomplete="off"
               spellcheck="false"
+              @keydown.escape.prevent="open = false"
             />
             <div class="flex items-center gap-2 flex-shrink-0">
               <UBadge
@@ -244,7 +246,7 @@ const formatDate = (d?: string) => {
               />
               <button
                 @click="open = false"
-                class="p-1.5 rounded-lg hover:bg-white/10 transition-colors text-neutral-400 hover:text-white"
+                class="p-1.5 rounded-lg hover:bg-[var(--dam-panel)] transition-colors text-[var(--dam-muted)] hover:text-[var(--dam-ink)] cursor-pointer"
               >
                 <Icon name="lucide:x" class="size-4" />
               </button>
@@ -254,7 +256,7 @@ const formatDate = (d?: string) => {
           <!-- Filter chips -->
           <div
             v-if="results.length > 0"
-            class="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-white/10 bg-[#0d1220]/70 px-4 py-2.5 sm:px-5"
+            class="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-[var(--dam-line)] bg-[var(--dam-panel)] px-4 py-2.5 sm:px-5"
           >
             <button
               v-for="filter in [
@@ -275,10 +277,10 @@ const formatDate = (d?: string) => {
               :key="filter.id"
               @click="activeFilter = filter.id as any"
               :class="[
-                'flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-all duration-150',
+                'flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-all duration-150 cursor-pointer',
                 activeFilter === filter.id
-                  ? 'bg-primary-500/25 text-primary-300 border border-primary-400/40 shadow-sm shadow-primary-500/20'
-                  : 'text-neutral-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20',
+                  ? 'bg-primary-500/15 text-primary-600 dark:text-primary-300 border border-primary-500/40 shadow-sm'
+                  : 'text-[var(--dam-muted)] hover:text-[var(--dam-ink)] bg-[var(--dam-panel-raised)] hover:bg-[var(--dam-panel-solid)] border border-[var(--dam-line)]',
               ]"
             >
               <Icon v-if="filter.icon" :name="filter.icon" class="size-3" />
@@ -293,7 +295,7 @@ const formatDate = (d?: string) => {
               class="flex flex-col"
               :class="
                 hoveredFile
-                  ? 'hidden md:flex md:w-1/2 md:border-r md:border-white/10'
+                  ? 'hidden md:flex md:w-1/2 md:border-r md:border-[var(--dam-line)]'
                   : 'w-full'
               "
               style="transition: width 0.2s ease"
@@ -301,36 +303,35 @@ const formatDate = (d?: string) => {
               <!-- Empty / Initial state -->
               <div
                 v-if="!searchTerm && results.length === 0"
-                class="flex flex-col items-center justify-center py-16 text-neutral-400"
+                class="flex flex-col items-center justify-center py-16 text-[var(--dam-muted)]"
               >
                 <div
-                  class="size-16 rounded-2xl flex items-center justify-center mb-4"
-                  style="background: rgba(99, 102, 241, 0.15)"
+                  class="size-16 rounded-2xl flex items-center justify-center mb-4 bg-indigo-500/10 border border-indigo-500/20"
                 >
                   <Icon
                     name="lucide:sparkles"
-                    class="size-8 text-primary-400"
+                    class="size-8 text-primary-500 dark:text-primary-400"
                   />
                 </div>
-                <p class="text-sm font-semibold text-white">
+                <p class="text-sm font-semibold text-[var(--dam-ink)]">
                   Smart Search powered by AI
                 </p>
-                <p class="text-xs mt-1 text-neutral-400">
+                <p class="text-xs mt-1 text-[var(--dam-muted)]">
                   Search by keyword or describe what you're looking for
                 </p>
                 <div class="flex gap-3 mt-6">
                   <div
-                    class="flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-neutral-300 border border-white/10 bg-white/5"
+                    class="flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-[var(--dam-ink)] border border-[var(--dam-line)] bg-[var(--dam-panel-raised)]"
                   >
-                    <Icon name="lucide:type" class="size-3 text-neutral-400" />
+                    <Icon name="lucide:type" class="size-3 text-[var(--dam-muted)]" />
                     Keyword search
                   </div>
                   <div
-                    class="flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-neutral-300 border border-white/10 bg-white/5"
+                    class="flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-[var(--dam-ink)] border border-[var(--dam-line)] bg-[var(--dam-panel-raised)]"
                   >
                     <Icon
                       name="lucide:sparkles"
-                      class="size-3 text-primary-400"
+                      class="size-3 text-primary-500 dark:text-primary-400"
                     />
                     Semantic AI search
                   </div>
@@ -340,11 +341,11 @@ const formatDate = (d?: string) => {
               <!-- No results -->
               <div
                 v-else-if="searchTerm && !loading && results.length === 0"
-                class="flex flex-col items-center justify-center py-16 text-neutral-400"
+                class="flex flex-col items-center justify-center py-16 text-[var(--dam-muted)]"
               >
-                <Icon name="lucide:search-x" class="size-10 mb-3 text-neutral-500" />
-                <p class="text-sm font-semibold text-white">No results found</p>
-                <p class="text-xs mt-1 text-neutral-400">
+                <Icon name="lucide:search-x" class="size-10 mb-3 text-[var(--dam-muted)]" />
+                <p class="text-sm font-semibold text-[var(--dam-ink)]">No results found</p>
+                <p class="text-xs mt-1 text-[var(--dam-muted)]">
                   Try different keywords or wait for more files to be indexed
                 </p>
               </div>
@@ -352,10 +353,9 @@ const formatDate = (d?: string) => {
               <!-- Results -->
               <div
                 v-else
-                class="overflow-y-auto flex-1 bg-[#0b0f19]"
-                style="scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.15) transparent"
+                class="overflow-y-auto flex-1 bg-[var(--dam-panel-solid)]"
               >
-                <TransitionGroup name="result-list" tag="ul" class="divide-y divide-white/5">
+                <TransitionGroup name="result-list" tag="ul" class="divide-y divide-[var(--dam-line)]">
                   <li
                     v-for="(file, idx) in filteredResults"
                     :key="file.id"
@@ -364,19 +364,18 @@ const formatDate = (d?: string) => {
                     :class="[
                       'flex items-start gap-3 px-5 py-3.5 cursor-pointer transition-all duration-150 group',
                       hoveredFile?.id === file.id
-                        ? 'bg-primary-500/15 border-l-2 border-l-primary-400'
-                        : 'hover:bg-white/5',
+                        ? 'bg-primary-500/10 border-l-2 border-l-primary-500'
+                        : 'hover:bg-[var(--dam-panel-raised)]',
                     ]"
                     :id="`search-result-${idx}`"
                   >
                     <!-- File Icon -->
                     <div
-                      class="size-9 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5 border border-white/10"
-                      style="background: rgba(255, 255, 255, 0.08)"
+                      class="size-9 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5 border border-[var(--dam-line)] bg-[var(--dam-panel-raised)]"
                     >
                       <Icon
                         :name="getFileIconName(file)"
-                        class="size-5 text-neutral-200"
+                        class="size-5 text-[var(--dam-ink)]"
                       />
                     </div>
 
@@ -384,43 +383,28 @@ const formatDate = (d?: string) => {
                     <div class="flex-1 min-w-0">
                       <div class="flex items-center gap-2">
                         <span
-                          class="text-sm font-semibold text-white truncate group-hover:text-primary-300 transition-colors"
+                          class="text-sm font-semibold text-[var(--dam-ink)] truncate group-hover:text-primary-600 dark:group-hover:text-primary-300 transition-colors"
                         >
                           {{ file.name }}
                         </span>
                         <!-- Source / Type badge -->
                         <span
                           v-if="file.type === 'folder' || file.contentType === 'folder'"
-                          class="flex-shrink-0 flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full"
-                          style="
-                            background: rgba(245, 158, 11, 0.2);
-                            color: #fcd34d;
-                            border: 1px solid rgba(245, 158, 11, 0.4);
-                          "
+                          class="flex-shrink-0 flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/35"
                         >
                           <Icon name="lucide:folder" class="size-2.5" />
                           Folder
                         </span>
                         <span
                           v-else-if="file.source === 'semantic'"
-                          class="flex-shrink-0 flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full"
-                          style="
-                            background: rgba(99, 102, 241, 0.25);
-                            color: #a5b4fc;
-                            border: 1px solid rgba(99, 102, 241, 0.4);
-                          "
+                          class="flex-shrink-0 flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/35"
                         >
                           <Icon name="lucide:sparkles" class="size-2.5" />
                           AI
                         </span>
                         <span
                           v-else
-                          class="flex-shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full"
-                          style="
-                            background: rgba(255, 255, 255, 0.1);
-                            color: #d4d4d4;
-                            border: 1px solid rgba(255, 255, 255, 0.15);
-                          "
+                          class="flex-shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--dam-panel-raised)] text-[var(--dam-muted)] border border-[var(--dam-line)]"
                         >
                           Word Match
                         </span>
@@ -430,13 +414,7 @@ const formatDate = (d?: string) => {
                       <!-- Snippet -->
                       <p
                         v-if="file.snippet"
-                        class="text-xs text-neutral-200 mt-2 line-clamp-2 leading-relaxed"
-                        style="
-                          background: rgba(255, 255, 255, 0.05);
-                          border-left: 2px solid #818cf8;
-                          padding: 6px 10px;
-                          border-radius: 0 6px 6px 0;
-                        "
+                        class="text-xs text-[var(--dam-ink)] mt-2 line-clamp-2 leading-relaxed bg-indigo-500/5 dark:bg-white/5 border-l-2 border-l-indigo-500 px-2.5 py-1.5 rounded-r-md"
                       >
                         {{ file.snippet }}
                       </p>
@@ -445,7 +423,7 @@ const formatDate = (d?: string) => {
                     <!-- Arrow hint on hover -->
                     <Icon
                       name="lucide:arrow-right"
-                      class="size-4 text-neutral-500 group-hover:text-white flex-shrink-0 mt-2 transition-colors"
+                      class="size-4 text-[var(--dam-muted)] group-hover:text-[var(--dam-ink)] flex-shrink-0 mt-2 transition-colors"
                     />
                   </li>
                 </TransitionGroup>
@@ -456,16 +434,16 @@ const formatDate = (d?: string) => {
             <Transition name="preview-slide">
               <div
                 v-if="hoveredFile"
-                class="flex w-full flex-col overflow-hidden md:w-1/2 bg-[#060911]"
+                class="flex w-full flex-col overflow-hidden md:w-1/2 bg-[var(--dam-panel)]"
                 id="smart-search-preview"
               >
                 <!-- Preview header -->
                 <div
-                  class="flex min-h-12 flex-shrink-0 items-center gap-3 border-b border-white/10 px-4 py-3 bg-[#0d1220]"
+                  class="flex min-h-12 flex-shrink-0 items-center gap-3 border-b border-[var(--dam-line)] px-4 py-3 bg-[var(--dam-panel-raised)]"
                 >
                   <button
                     type="button"
-                    class="rounded-lg p-1.5 text-neutral-300 transition-colors hover:bg-white/10 hover:text-white md:hidden"
+                    class="rounded-lg p-1.5 text-[var(--dam-muted)] transition-colors hover:bg-[var(--dam-panel)] hover:text-[var(--dam-ink)] md:hidden cursor-pointer"
                     aria-label="Back to search results"
                     @click="hoveredFile = null"
                   >
@@ -473,14 +451,14 @@ const formatDate = (d?: string) => {
                   </button>
                   <Icon
                     :name="getFileIconName(hoveredFile)"
-                    class="size-4 text-neutral-300"
+                    class="size-4 text-[var(--dam-muted)]"
                   />
-                  <span class="min-w-0 flex-1 break-words text-sm font-semibold leading-5 text-white">
+                  <span class="min-w-0 flex-1 break-words text-sm font-semibold leading-5 text-[var(--dam-ink)]">
                     {{ hoveredFile.name }}
                   </span>
                   <button
                     @click="navigateToFile(hoveredFile)"
-                    class="flex items-center gap-1 text-xs font-semibold text-primary-400 hover:text-primary-300 transition-colors"
+                    class="flex items-center gap-1 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:text-primary-500 transition-colors cursor-pointer"
                   >
                     Open
                     <Icon name="lucide:external-link" class="size-3" />
@@ -488,22 +466,22 @@ const formatDate = (d?: string) => {
                 </div>
 
                 <!-- Preview content -->
-                <div class="flex-1 overflow-hidden relative bg-[#060911]">
+                <div class="flex-1 overflow-hidden relative bg-[var(--dam-panel)]">
                   <Transition name="fade" mode="out-in">
                     <div :key="hoveredFile.id" class="absolute inset-0">
                       <!-- Folder preview card -->
                       <div
                         v-if="hoveredFile.type === 'folder' || hoveredFile.contentType === 'folder'"
-                        class="flex h-full w-full flex-col items-center justify-center p-6 text-center bg-[#060911]"
+                        class="flex h-full w-full flex-col items-center justify-center p-6 text-center bg-[var(--dam-panel)]"
                       >
                         <div class="size-20 rounded-2xl flex items-center justify-center mb-4 bg-amber-500/15 border border-amber-500/30 shadow-lg shadow-amber-500/10">
-                          <Icon name="lucide:folder" class="size-10 text-amber-400" />
+                          <Icon name="lucide:folder" class="size-10 text-amber-500 dark:text-amber-400" />
                         </div>
-                        <h3 class="text-base font-bold text-white max-w-md break-words">{{ hoveredFile.name }}</h3>
-                        <p class="text-xs text-neutral-300 mt-1.5 max-w-sm break-all font-mono">{{ hoveredFile.path || '/' }}</p>
+                        <h3 class="text-base font-bold text-[var(--dam-ink)] max-w-md break-words">{{ hoveredFile.name }}</h3>
+                        <p class="text-xs text-[var(--dam-muted)] mt-1.5 max-w-sm break-all font-mono">{{ hoveredFile.path || '/' }}</p>
                         <button
                           @click="navigateToFile(hoveredFile)"
-                          class="mt-6 flex items-center gap-2 px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold transition-all shadow-lg hover:shadow-amber-500/20 cursor-pointer"
+                          class="mt-6 flex items-center gap-2 px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition-all shadow-lg hover:shadow-amber-500/20 cursor-pointer"
                         >
                           <Icon name="lucide:folder-open" class="size-4" />
                           Open Folder
@@ -518,7 +496,7 @@ const formatDate = (d?: string) => {
                       <!-- Image -->
                       <div
                         v-else-if="isImage(hoveredFile.contentType)"
-                        class="w-full h-full flex items-center justify-center p-4 bg-[#060911]"
+                        class="w-full h-full flex items-center justify-center p-4 bg-[var(--dam-panel)]"
                       >
                         <img
                           :src="
@@ -533,7 +511,7 @@ const formatDate = (d?: string) => {
                       <video
                         v-else-if="isVideo(hoveredFile.contentType)"
                         :src="getFileUrl(hoveredFile, true)"
-                        class="w-full h-full object-contain bg-[#060911]"
+                        class="w-full h-full object-contain bg-[var(--dam-panel)]"
                         controls
                         muted
                         autoplay
@@ -542,26 +520,22 @@ const formatDate = (d?: string) => {
                       <!-- Snippet preview for indexed docs -->
                       <div
                         v-else-if="hoveredFile.snippet"
-                        class="w-full h-full overflow-auto p-5 bg-[#060911]"
+                        class="w-full h-full overflow-auto p-5 bg-[var(--dam-panel)]"
                       >
                         <div
-                          class="rounded-xl p-4"
-                          style="
-                            background: rgba(99, 102, 241, 0.12);
-                            border: 1px solid rgba(99, 102, 241, 0.3);
-                          "
+                          class="rounded-xl p-4 bg-indigo-500/10 border border-indigo-500/25"
                         >
                           <div class="flex items-center gap-2 mb-3">
                             <Icon
                               name="lucide:sparkles"
-                              class="size-4 text-primary-400"
+                              class="size-4 text-primary-500 dark:text-primary-400"
                             />
-                            <span class="text-xs font-bold text-primary-300 uppercase tracking-wide">
+                            <span class="text-xs font-bold text-primary-600 dark:text-primary-300 uppercase tracking-wide">
                               AI Summary
                             </span>
                           </div>
                           <p
-                            class="text-sm text-neutral-100 leading-relaxed whitespace-pre-wrap font-normal"
+                            class="text-sm text-[var(--dam-ink)] leading-relaxed whitespace-pre-wrap font-normal"
                           >
                             {{ hoveredFile.snippet }}
                           </p>
@@ -593,18 +567,17 @@ const formatDate = (d?: string) => {
                               },
                             ]"
                             :key="item.label"
-                            class="flex items-start gap-3 px-3 py-2.5 rounded-lg border border-white/5"
-                            style="background: rgba(255, 255, 255, 0.04)"
+                            class="flex items-start gap-3 px-3 py-2.5 rounded-lg border border-[var(--dam-line)] bg-[var(--dam-panel-raised)]"
                           >
                             <Icon
                               :name="item.icon"
-                              class="size-3.5 text-neutral-400 mt-0.5 flex-shrink-0"
+                              class="size-3.5 text-[var(--dam-muted)] mt-0.5 flex-shrink-0"
                             />
                             <div class="flex-1 min-w-0">
-                              <p class="text-[10px] text-neutral-400 font-bold uppercase tracking-wider">
+                              <p class="text-[10px] text-[var(--dam-muted)] font-bold uppercase tracking-wider">
                                 {{ item.label }}
                               </p>
-                              <p class="mt-0.5 break-words text-xs leading-5 text-white font-medium [overflow-wrap:anywhere]">
+                              <p class="mt-0.5 break-words text-xs leading-5 text-[var(--dam-ink)] font-medium [overflow-wrap:anywhere]">
                                 {{ item.value }}
                               </p>
                             </div>
@@ -614,22 +587,21 @@ const formatDate = (d?: string) => {
                       <!-- Generic fallback -->
                       <div
                         v-else
-                        class="flex h-full w-full flex-col items-center justify-start gap-4 overflow-y-auto p-4 sm:p-6 bg-[#060911]"
+                        class="flex h-full w-full flex-col items-center justify-start gap-4 overflow-y-auto p-4 sm:p-6 bg-[var(--dam-panel)]"
                       >
                         <div
-                          class="size-20 rounded-2xl flex items-center justify-center border border-white/10"
-                          style="background: rgba(255, 255, 255, 0.08)"
+                          class="size-20 rounded-2xl flex items-center justify-center border border-[var(--dam-line)] bg-[var(--dam-panel-raised)]"
                         >
                           <Icon
                             :name="getFileIconName(hoveredFile)"
-                            class="size-10 text-neutral-200"
+                            class="size-10 text-[var(--dam-ink)]"
                           />
                         </div>
                         <div class="text-center">
-                          <p class="text-sm font-semibold text-white">
+                          <p class="text-sm font-semibold text-[var(--dam-ink)]">
                             {{ hoveredFile.name }}
                           </p>
-                          <p class="text-xs text-neutral-400 mt-1 font-mono">
+                          <p class="text-xs text-[var(--dam-muted)] mt-1 font-mono">
                             {{ formatBytes(hoveredFile.size) }}
                           </p>
                         </div>
@@ -659,18 +631,17 @@ const formatDate = (d?: string) => {
                               },
                             ]"
                             :key="item.label"
-                            class="flex items-start gap-3 px-3 py-2.5 rounded-lg border border-white/5"
-                            style="background: rgba(255, 255, 255, 0.04)"
+                            class="flex items-start gap-3 px-3 py-2.5 rounded-lg border border-[var(--dam-line)] bg-[var(--dam-panel-raised)]"
                           >
                             <Icon
                               :name="item.icon"
-                              class="size-3.5 text-neutral-400 mt-0.5 flex-shrink-0"
+                              class="size-3.5 text-[var(--dam-muted)] mt-0.5 flex-shrink-0"
                             />
                             <div class="flex-1 min-w-0">
-                              <p class="text-[10px] text-neutral-400 font-bold uppercase tracking-wider">
+                              <p class="text-[10px] text-[var(--dam-muted)] font-bold uppercase tracking-wider">
                                 {{ item.label }}
                               </p>
-                              <p class="mt-0.5 break-words text-xs leading-5 text-white font-medium [overflow-wrap:anywhere]">
+                              <p class="mt-0.5 break-words text-xs leading-5 text-[var(--dam-ink)] font-medium [overflow-wrap:anywhere]">
                                 {{ item.value }}
                               </p>
                             </div>
@@ -690,27 +661,6 @@ const formatDate = (d?: string) => {
                 </div>
               </div>
             </Transition>
-          </div>
-
-          <!-- Footer -->
-          <div
-            class="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#0d1220] px-4 py-2.5 sm:px-5"
-          >
-            <div class="hidden items-center gap-4 text-[11px] text-neutral-400 font-medium sm:flex">
-              <span class="flex items-center gap-1.5">
-                <UKbd size="xs">Up/Down</UKbd> Navigate
-              </span>
-              <span class="flex items-center gap-1.5">
-                <UKbd size="xs">Enter</UKbd> Open
-              </span>
-              <span class="flex items-center gap-1.5">
-                <UKbd size="xs">Esc</UKbd> Close
-              </span>
-            </div>
-            <div class="ml-auto flex items-center gap-1.5 whitespace-nowrap text-[11px] text-neutral-400 font-medium">
-              <Icon name="lucide:sparkles" class="size-3 text-primary-400" />
-              Powered by Pinecone AI
-            </div>
           </div>
         </div>
       </div>

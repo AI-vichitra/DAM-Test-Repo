@@ -1,7 +1,9 @@
 <script setup lang="ts">
 definePageMeta({ layout: "superadmin", middleware: "superadmin" });
 
-const { data: stats, refresh } = await useFetch<any>("/api/superadmin/stats");
+const { data: stats, refresh } = await useFetch<any>("/api/superadmin/stats", {
+  key: "superadmin-stats",
+});
 
 const formatBytes = (bytes: number) => {
   if (!bytes || bytes === 0) return "0 B";

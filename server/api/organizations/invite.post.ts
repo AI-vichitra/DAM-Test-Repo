@@ -4,13 +4,28 @@ import { eq } from "drizzle-orm";
 import { getApprovedUser } from "~~/server/utils/permission";
 import { useDrizzle } from "~~/server/utils/drizzle";
 import { organizations, orgDepartments, deptInvites } from "~~/server/database/schema";
-import { sendOrgInviteEmail } from "~~/server/utils/mailer";
+import { sendOrgInviteEmailDetailed } from "~~/server/utils/mailer";
 import { getOrgDepartments } from "~~/server/utils/db";
 
 export default defineEventHandler(async (event) => {
   const user = await getApprovedUser(event);
+  if (
+    (user as any).role !== "admin" &&
+    (user as any).role !== "dept_head" &&
+    (user as any).permissions?.canApproveUsers !== true
+  ) {
+    throw createError({
+      statusCode: 403,
+      message: "Only administrators or department heads can send organization invitations.",
+    });
+  }
 
-  const body = await readBody<{ email?: string; departmentId?: string; role?: string }>(event);
+  const body = await readBody<{
+    email?: string;
+    departmentId?: string;
+    role?: string;
+    expiresInHours?: number;
+  }>(event);
   if (!body || !body.email || typeof body.email !== "string" || !body.email.trim()) {
     throw createError({ status: 400, message: "Valid email address is required." });
   }
@@ -23,9 +38,9 @@ export default defineEventHandler(async (event) => {
 
   const allowedRoles = ["admin", "dept_head", "team_lead", "team_member", "guest"];
   let targetRole = body.role && allowedRoles.includes(body.role) ? body.role : "team_member";
-  // Non-admins cannot invite someone as an admin
-  if (targetRole === "admin" && (user as any).role !== "admin") {
-    targetRole = "dept_head";
+  // Non-admins cannot invite someone as admin or dept_head
+  if ((user as any).role !== "admin" && (targetRole === "admin" || targetRole === "dept_head")) {
+    targetRole = "team_lead";
   }
 
   const db = useDrizzle();
@@ -42,15 +57,18 @@ export default defineEventHandler(async (event) => {
     if (org?.name) orgName = org.name;
   }
 
-  // Determine Target Department
+  // Determine Target Department & Department Name
+  const orgDepts = await getOrgDepartments(orgId);
   let targetDeptId = body.departmentId || (user as any).departmentId;
   if (!targetDeptId) {
-    const depts = await getOrgDepartments(orgId);
-    targetDeptId = depts?.[0]?.id || "global";
+    targetDeptId = orgDepts?.[0]?.id || "global";
   }
+  const targetDeptName = orgDepts?.find((d: any) => d.id === targetDeptId)?.name;
 
   const token = randomUUID();
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
+  const rawHours = Number(body.expiresInHours);
+  const expiresInHours = Number.isFinite(rawHours) ? Math.min(720, Math.max(1, Math.round(rawHours))) : 168;
+  const expiresAt = new Date(Date.now() + expiresInHours * 60 * 60 * 1000);
   const inviteId = ulid();
 
   await db.insert(deptInvites).values({
@@ -66,25 +84,31 @@ export default defineEventHandler(async (event) => {
   });
 
   // Resolve invite URL host
-  const requestHost = getRequestHeader(event, "x-forwarded-host") || getRequestHeader(event, "host") || "localhost:3000";
+  const requestHost = getRequestHeader(event, "x-forwarded-host") || getRequestHeader(event, "host") || "127.0.0.1:3000";
   const protocol = getRequestHeader(event, "x-forwarded-proto") || (requestHost.includes("localhost") || requestHost.includes("127.0.0.1") ? "http" : "https");
   const host = process.env.NUXT_PUBLIC_SITE_URL || `${protocol}://${requestHost}`;
   const inviteUrl = `${host}/auth/invite?token=${token}`;
 
   // Dispatch SMTP Email
-  const sentViaSmtp = await sendOrgInviteEmail({
+  const mailResult = await sendOrgInviteEmailDetailed({
     sender: { name: user.name, email: user.email },
     organizationName: orgName,
     recipientEmail: email,
     inviteUrl,
+    expiresAt,
+    role: targetRole,
+    departmentName: targetDeptName,
   });
 
   return {
     success: true,
     email,
     inviteUrl,
-    sentViaSmtp,
-    message: sentViaSmtp
+    expiresAt: expiresAt.toISOString(),
+    sentViaSmtp: mailResult.sent,
+    smtpConfigured: mailResult.configured,
+    smtpError: mailResult.error,
+    message: mailResult.sent
       ? `Invitation email successfully sent to ${email} via SMTP!`
       : `Invitation created! Share link: ${inviteUrl}`,
   };

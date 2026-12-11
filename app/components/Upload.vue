@@ -705,7 +705,7 @@ defineExpose({ processFiles, processSelection });
 <template>
   <div v-if="!controllerOnly" class="flex w-full min-w-0 flex-col gap-3">
     <!-- Destination Selector (Full Width) -->
-    <div class="destination-switch flex w-full items-center gap-2.5 rounded-xl border border-[var(--dam-line)] bg-[var(--dam-panel-raised)] px-3.5 py-2 shadow-sm" aria-label="Upload destination">
+    <div class="destination-switch flex w-full items-center gap-2.5 rounded-xl border border-[var(--dam-line)] bg-[var(--dam-panel-solid)] px-3.5 py-2 shadow-sm" aria-label="Upload destination">
       <Icon :name="canUseGDrive ? 'logos:google-drive' : 'lucide:hard-drive'" class="size-4 shrink-0 text-[#ff5733]" />
       <span class="text-xs font-medium text-[var(--dam-muted)] shrink-0">Target:</span>
       <select
@@ -741,7 +741,7 @@ defineExpose({ processFiles, processSelection });
         <button
           type="button"
           aria-label="Toggle File or Folder Mode"
-          class="flex size-10 shrink-0 items-center justify-center rounded-xl border border-[var(--dam-line)] bg-[var(--dam-panel-raised)] text-[var(--dam-muted)] transition hover:border-[#ff5733] hover:text-white"
+          class="flex size-10 shrink-0 items-center justify-center rounded-xl border border-[var(--dam-line)] bg-[var(--dam-panel-solid)] text-[var(--dam-muted)] transition hover:border-blue-500 hover:text-[var(--dam-ink)] cursor-pointer"
           @click="type = type === 'folder' ? 'files' : 'folder'"
         >
           <Icon :name="type === 'folder' ? 'lucide:folder' : 'lucide:file'" class="size-4" />
@@ -759,7 +759,7 @@ defineExpose({ processFiles, processSelection });
     </div>
 
     <!-- Upload Progress Bar (Inline) -->
-    <div v-if="isUploading" class="w-full rounded-xl border border-[var(--dam-line)] bg-[var(--dam-panel-raised)] p-3 space-y-2 shadow-sm">
+    <div v-if="isUploading" class="w-full rounded-xl border border-[var(--dam-line)] bg-[var(--dam-panel-solid)] p-3 space-y-2 shadow-sm">
       <div class="flex items-center justify-between text-xs font-semibold text-[var(--dam-ink)]">
         <span class="flex items-center gap-1.5">
           <Icon name="lucide:loader" class="size-3.5 animate-spin text-[#ff5733]" />

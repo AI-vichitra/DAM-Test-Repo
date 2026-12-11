@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { ref, computed, onMounted } from "vue";
 definePageMeta({ layout: "guest" });
 
 const route = useRoute();
 const router = useRouter();
-const { loggedIn, user, fetch: fetchSession } = useUserSession();
+const { loggedIn, user, fetch: fetchSession, clear: clearSession } = useUserSession();
 
 const token = (route.query.token as string) || "";
 const inviteCookie = useCookie("invite_token");
@@ -23,9 +23,20 @@ const inviteInfo = ref<{
   roleLabel: string;
   orgName: string;
   deptName: string;
+  expiresAt?: string;
 } | null>(null);
 
 const accepting = ref(false);
+const emailMismatch = computed(() => {
+  if (!loggedIn.value || !inviteInfo.value?.email) return false;
+  const currentEmail = String(user.value?.email || "").trim().toLowerCase();
+  const invitedEmail = String(inviteInfo.value.email || "").trim().toLowerCase();
+  return Boolean(currentEmail && invitedEmail && currentEmail !== invitedEmail);
+});
+
+const switchAccount = async () => {
+  await clearSession();
+};
 
 const loadInvite = async () => {
   if (!token) {
@@ -65,7 +76,9 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-slate-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8 text-white font-sans selection:bg-indigo-500 selection:text-white">
+  <div class="min-h-screen bg-slate-950 flex flex-col text-white font-sans selection:bg-indigo-500 selection:text-white">
+    <GuestTopbar />
+    <div class="flex-1 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
     <div class="sm:mx-auto sm:w-full sm:max-w-md text-center">
       <div class="inline-flex items-center justify-center p-3 bg-indigo-600/10 rounded-2xl border border-indigo-500/20 mb-6">
         <span class="i-lucide-mail-open text-indigo-400 text-3xl"></span>
@@ -111,6 +124,12 @@ onMounted(() => {
                 {{ inviteInfo.deptName }}
               </span>
             </div>
+            <p v-if="inviteInfo.email" class="text-xs text-slate-300">
+              Invited email: <strong class="text-white">{{ inviteInfo.email }}</strong>
+            </p>
+            <p v-if="inviteInfo.expiresAt" class="text-[11px] text-slate-400">
+              Expires {{ new Date(inviteInfo.expiresAt).toLocaleString() }}
+            </p>
           </div>
 
           <!-- Logged in accept flow -->
@@ -120,20 +139,39 @@ onMounted(() => {
               <span class="text-xs text-slate-400">({{ user?.email }})</span>
             </div>
 
-            <p class="text-xs text-slate-400 text-center leading-relaxed">
-              Your role has been set by the organization administrator as 
-              <strong class="text-indigo-300">{{ inviteInfo.roleLabel }}</strong>.
-              Click below to accept and start working.
-            </p>
-
-            <button 
-              @click="handleAccept" 
-              :disabled="accepting"
-              class="w-full flex justify-center py-3.5 px-4 border border-transparent rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition duration-150 shadow-lg shadow-indigo-600/30 disabled:opacity-50"
+            <div
+              v-if="emailMismatch"
+              class="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-left text-xs text-amber-200"
             >
-              <span v-if="accepting" class="i-lucide-loader-2 animate-spin mr-2"></span>
-              Accept and Join
-            </button>
+              <p class="font-semibold text-amber-300">Account Email Mismatch</p>
+              <p>
+                This invitation was issued for <strong>{{ inviteInfo.email }}</strong>, but you are currently signed in as <strong>{{ user?.email }}</strong>.
+              </p>
+              <button
+                type="button"
+                @click="switchAccount"
+                class="w-full flex justify-center py-2.5 px-4 rounded-xl text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 transition"
+              >
+                Sign Out &amp; Switch Account
+              </button>
+            </div>
+
+            <template v-else>
+              <p class="text-xs text-slate-400 text-center leading-relaxed">
+                Your role has been set by the organization administrator as 
+                <strong class="text-indigo-300">{{ inviteInfo.roleLabel }}</strong>.
+                Click below to accept and start working.
+              </p>
+
+              <button 
+                @click="handleAccept" 
+                :disabled="accepting"
+                class="w-full flex justify-center py-3.5 px-4 border border-transparent rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition duration-150 shadow-lg shadow-indigo-600/30 disabled:opacity-50"
+              >
+                <span v-if="accepting" class="i-lucide-loader-2 animate-spin mr-2"></span>
+                Accept and Join
+              </button>
+            </template>
           </div>
 
           <!-- Guest sign in flow -->
@@ -163,6 +201,7 @@ onMounted(() => {
         </div>
 
       </div>
+    </div>
     </div>
   </div>
 </template>

@@ -65,18 +65,15 @@ const items = computed(() => {
   if (canCreateFolder.value || canCreateFolderDirectly.value) {
     result.push({
       label: "New Folder",
-      icon: "i-lucide-folder-plus",
       onSelect: () => {
         form.value.type = "folder";
         open.value = true;
       },
-      kbds: ["meta", "n"],
     });
   }
   if (orgType.value !== "gdrive") {
     result.push({
       label: "New File",
-      icon: "i-lucide-file-plus",
       onSelect: () => {
         form.value.type = "file";
         open.value = true;
@@ -223,6 +220,14 @@ const onSubmit = async () => {
       content: 'z-50 w-48',
     }"
   >
-    <UButton :icon="props.compact ? 'lucide:folder-plus' : 'lucide:plus'" :label="props.compact ? undefined : 'New'" :size="props.size" :variant="props.compact ? 'ghost' : 'outline'" color="neutral" :class="props.compact ? 'rounded-lg' : 'rounded-xl border-[var(--dam-line)] bg-[var(--dam-panel)] font-semibold shadow-[var(--dam-shadow-soft)]'" />
+    <UButton
+      :icon="props.compact ? 'lucide:folder-plus' : 'lucide:plus'"
+      :label="props.compact ? undefined : 'New'"
+      :aria-label="props.compact ? 'Create folder or file' : 'New'"
+      :size="props.size"
+      :variant="props.compact ? 'ghost' : 'outline'"
+      color="neutral"
+      :class="props.compact ? 'rounded-lg' : 'rounded-xl border-[var(--dam-line)] bg-[var(--dam-panel)] font-semibold shadow-[var(--dam-shadow-soft)]'"
+    />
   </UDropdownMenu>
 </template>
