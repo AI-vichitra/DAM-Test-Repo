@@ -55,3 +55,22 @@ data/*.db-wal
 # Local DAM binary storage (keep the directory, never commit uploaded assets)
 local dam storage/*
 !local dam storage/.gitkeep
+
+
+DAM_V2.zip
+
+# DAM_V2 Python, storage, DB & frontend outputs
+.venv/
+venv/
+*$py.class
+.pytest_cache/
+*.sqlite3
+*.db-shm
+*.db-wal
+*.tsbuildinfo
+.vite/
+DAM_V2/storage/
+DAM_V2/frontend/node_modules/
+DAM_V2/frontend/dist/
+DAM_V2/frontend/.vite/
+DAM_V2/docs/

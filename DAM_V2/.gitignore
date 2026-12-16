@@ -1,0 +1,20 @@
+# Python & venv
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Local storage & dev DB
+*.db
+*.sqlite
+*.sqlite3
+storage/
+.env
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+DAM_V2\docs
