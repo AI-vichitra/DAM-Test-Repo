@@ -5,6 +5,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from backend.api.files import _get_scoped_entry_or_404, _serialize_file
+from backend.api.collections import _active_collection_share_role, _can_view_collection
 from backend.config import settings
 from backend.core.audit import write_audit_log
 from backend.core.auth import AuthContext, require_auth
@@ -92,9 +93,7 @@ def list_shared_with_me(ctx: AuthContext = Depends(require_auth), db: Session = 
             if not col:
                 continue
             resource_data = {"id": col.id, "name": col.name, "company_id": col.company_id}
-            can_manage_access = bool(
-                scope.is_org_admin or col.company_id in scope.accessible_company_ids or col.owner_id == ctx.user_id
-            )
+            can_manage_access = bool(scope.is_org_admin or col.owner_id == ctx.user_id or _active_collection_share_role(db, ctx, col.id) == "edit")
         sharer_name, _ = _resolve_target_label(db, ctx.org_id, "user", s.shared_by)
         items.append(
             {
@@ -184,8 +183,10 @@ def create_internal_share(
         col = db.scalar(
             select(Collection).where(Collection.id == payload.resource_id, Collection.org_id == ctx.org_id)
         )
-        if not col or (not scope.is_org_admin and col.company_id not in scope.accessible_company_ids and col.owner_id != ctx.user_id):
+        if not col or not _can_view_collection(db, ctx, scope, col):
             raise HTTPException(status_code=404, detail="Collection not found")
+        if not (scope.is_org_admin or col.owner_id == ctx.user_id or _active_collection_share_role(db, ctx, col.id) == "edit"):
+            raise HTTPException(status_code=403, detail="Insufficient permissions to share this collection")
         res_name = col.name
     else:
         raise HTTPException(status_code=400, detail="resource_type must be file, folder, or collection")
@@ -247,8 +248,10 @@ def create_external_share_link(
         col = db.scalar(
             select(Collection).where(Collection.id == payload.resource_id, Collection.org_id == ctx.org_id)
         )
-        if not col or (not scope.is_org_admin and col.company_id not in scope.accessible_company_ids and col.owner_id != ctx.user_id):
+        if not col or not _can_view_collection(db, ctx, scope, col):
             raise HTTPException(status_code=404, detail="Collection not found")
+        if not (scope.is_org_admin or col.owner_id == ctx.user_id):
+            raise HTTPException(status_code=403, detail="Only the owner or an administrator can create an external link")
         res_name = col.name
     else:
         raise HTTPException(status_code=400, detail="Unsupported resource_type")

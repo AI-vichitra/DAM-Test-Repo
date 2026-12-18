@@ -10,10 +10,50 @@ from backend.core.permission import can_grantor_grant_scope, resolve_user_scope
 from backend.core.security import utcnow
 from backend.core.ulid import generate_id
 from backend.database import get_db
-from backend.models import AccessGrant, AccessRequest, AgencyMembership, Company, Group, Project, User, Vertical
+from backend.models import AccessGrant, AccessRequest, AgencyMembership, Company, Group, Project, User, Vertical, Vocabulary
 from backend.schemas.common import AccessRequestCreate, AccessRequestDecision, GrantCreateRequest
 
 router = APIRouter(prefix="/api/access", tags=["access"])
+
+
+def _validate_access_request_scope(db: Session, org_id: str, payload: AccessRequestCreate) -> None:
+    if payload.scope_type not in ("vertical", "company", "project", "data_set"):
+        raise HTTPException(status_code=400, detail="Invalid scope_type")
+    if payload.data_sets is not None and (not payload.data_sets or any(not value.strip() for value in payload.data_sets)):
+        raise HTTPException(status_code=422, detail="data_sets must contain non-empty dataset names")
+    if payload.scope_type == "data_set" and not payload.data_sets:
+        raise HTTPException(status_code=422, detail="A data_set request must specify at least one dataset")
+
+    vertical: Vertical | None = None
+    if payload.scope_type == "vertical":
+        vertical = db.scalar(select(Vertical).where(Vertical.id == payload.scope_id, Vertical.org_id == org_id))
+    elif payload.scope_type == "company":
+        company = db.scalar(select(Company).where(Company.id == payload.scope_id, Company.org_id == org_id))
+        if company:
+            vertical = db.scalar(select(Vertical).where(Vertical.id == company.vertical_id, Vertical.org_id == org_id))
+    else:
+        project = db.scalar(select(Project).where(Project.id == payload.scope_id, Project.org_id == org_id))
+        if project:
+            company = db.scalar(select(Company).where(Company.id == project.company_id, Company.org_id == org_id))
+            if company:
+                vertical = db.scalar(select(Vertical).where(Vertical.id == company.vertical_id, Vertical.org_id == org_id))
+
+    if not vertical:
+        raise HTTPException(status_code=404, detail="Requested scope not found")
+
+    if payload.data_sets:
+        valid_values = set(
+            db.scalars(
+                select(Vocabulary.value).where(
+                    Vocabulary.org_id == org_id,
+                    Vocabulary.field == "data_set",
+                    Vocabulary.active.is_(True),
+                    Vocabulary.department_kind.in_([vertical.kind, "client_facing"]),
+                )
+            ).all()
+        )
+        if valid_values and not set(payload.data_sets).issubset(valid_values):
+            raise HTTPException(status_code=422, detail="Request contains an invalid dataset for this scope")
 
 
 def _resolve_scope_labels(db: Session, org_id: str) -> dict[tuple[str, str], str]:
@@ -104,6 +144,9 @@ def list_grants(
         stmt = stmt.where(AccessGrant.scope_id == scope_id)
 
     rows = db.scalars(stmt.order_by(AccessGrant.granted_at.desc())).all()
+    if ctx.role == "dept_head":
+        scope = resolve_user_scope(db, ctx.org_id, ctx.user_id, ctx.role)
+        rows = [g for g in rows if can_grantor_grant_scope(db, ctx, scope, g.scope_type, g.scope_id, g.data_sets)]
     user_map = {
         u.id: u
         for u in db.scalars(
@@ -228,6 +271,9 @@ def list_access_requests(
     if status_filter:
         stmt = stmt.where(AccessRequest.status == status_filter)
     rows = db.scalars(stmt.order_by(AccessRequest.created_at.desc())).all()
+    if ctx.role == "dept_head":
+        scope = resolve_user_scope(db, ctx.org_id, ctx.user_id, ctx.role)
+        rows = [r for r in rows if can_grantor_grant_scope(db, ctx, scope, r.scope_type, r.scope_id, r.data_sets)]
     scope_labels = _resolve_scope_labels(db, ctx.org_id)
     user_map = {
         u.id: u
@@ -262,6 +308,7 @@ def submit_access_request(
     ctx: AuthContext = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
+    _validate_access_request_scope(db, ctx.org_id, payload)
     req = AccessRequest(
         id=generate_id(),
         org_id=ctx.org_id,
@@ -346,6 +393,10 @@ def decline_access_request(
     req = db.scalar(select(AccessRequest).where(AccessRequest.id == request_id, AccessRequest.org_id == ctx.org_id))
     if not req or req.status != "pending":
         raise HTTPException(status_code=404, detail="Pending access request not found")
+
+    granter_scope = resolve_user_scope(db, ctx.org_id, ctx.user_id, ctx.role)
+    if not can_grantor_grant_scope(db, ctx, granter_scope, req.scope_type, req.scope_id, req.data_sets):
+        raise HTTPException(status_code=403, detail="Cannot decline a request outside your own scope")
 
     req.status = "declined"
     req.reviewer_id = ctx.user_id

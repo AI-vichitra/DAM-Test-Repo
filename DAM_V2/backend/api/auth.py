@@ -1,10 +1,11 @@
 from datetime import datetime, timezone
+import hmac
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from backend.config import settings
@@ -12,6 +13,7 @@ from backend.core.audit import write_audit_log
 from backend.core.auth import AuthContext, get_current_user_only, require_auth
 from backend.core.mailer import send_email
 from backend.core.permission import resolve_user_scope
+from backend.core.rate_limit import AttemptLimiter
 from backend.core.security import (
     create_access_token,
     generate_otp_code,
@@ -40,6 +42,31 @@ from backend.schemas.common import (
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+_invite_attempts = AttemptLimiter(max_attempts=5, window_seconds=900)
+
+
+def _invite_attempt_key(request: Request, token: str) -> str:
+    return f"{request.client.host if request.client else 'unknown'}:{token}"
+
+
+def _check_invite_attempts(request: Request, token: str) -> str:
+    key = _invite_attempt_key(request, token)
+    retry = _invite_attempts.retry_after(key)
+    if retry is not None:
+        raise HTTPException(status_code=429, detail="Too many invalid invite codes. Try again later.", headers={"Retry-After": str(retry)})
+    return key
+
+
+def _claim_pending_invite(db: Session, invite: Invite, now: datetime) -> None:
+    result = db.execute(
+        update(Invite)
+        .where(Invite.id == invite.id, Invite.status == "pending")
+        .values(status="accepted", accepted_at=now)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Invite has already been accepted")
 
 
 def _normalize_email(email: str) -> str:
@@ -145,6 +172,13 @@ def login_email_password(payload: LoginRequest, response: Response, db: Session 
     if not selected_org:
         active_m = next((m for m in memberships if m.approval_status == "active"), None)
         selected_org = active_m.org_id if active_m else (memberships[0].org_id if memberships else None)
+
+    selected_membership = next((m for m in memberships if m.org_id == selected_org), None)
+    if selected_membership and selected_membership.approval_status in {"inactive", "deactivated", "rejected"}:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Membership status is '{selected_membership.approval_status}'",
+        )
 
     token = _issue_user_session(response, user, selected_org)
     if selected_org:
@@ -460,6 +494,7 @@ def complete_profile(
 def accept_invite(
     token: str,
     payload: InviteAcceptRequest,
+    request: Request,
     response: Response,
     user_and_org: tuple[User, str | None] = Depends(get_current_user_only),
     db: Session = Depends(get_db),
@@ -484,12 +519,17 @@ def accept_invite(
         raise HTTPException(status_code=410, detail="Invite has expired")
 
     same_email = user.email.lower() == invite.email.lower()
-    valid_code = bool(payload.verification_code and payload.verification_code.strip() == invite.verification_code)
+    attempt_key = _check_invite_attempts(request, token)
+    valid_code = bool(payload.verification_code and hmac.compare_digest(payload.verification_code.strip(), invite.verification_code))
     if not same_email and not valid_code:
+        _invite_attempts.record_failure(attempt_key)
         raise HTTPException(
             status_code=403,
             detail="This invite is bound to another email address. Sign in with the invited email or supply the verification code.",
         )
+
+    _claim_pending_invite(db, invite, now)
+    _invite_attempts.clear(attempt_key)
 
     if payload.name:
         user.name = payload.name.strip()
@@ -534,9 +574,6 @@ def accept_invite(
             )
         )
 
-    invite.status = "accepted"
-    invite.accepted_at = now
-
     write_audit_log(
         db,
         org_id=invite.org_id,
@@ -562,6 +599,7 @@ def accept_invite(
 def onboard_and_accept_invite(
     token: str,
     payload: InviteOnboardRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
 ):
@@ -577,7 +615,9 @@ def onboard_and_accept_invite(
         db.commit()
         raise HTTPException(status_code=410, detail="Invite has expired")
 
-    if payload.verification_code.strip() != invite.verification_code:
+    attempt_key = _check_invite_attempts(request, token)
+    if not hmac.compare_digest(payload.verification_code.strip(), invite.verification_code):
+        _invite_attempts.record_failure(attempt_key)
         raise HTTPException(status_code=403, detail="Invalid invite verification code")
 
     email = _normalize_email(invite.email)
@@ -589,7 +629,10 @@ def onboard_and_accept_invite(
                     status_code=409,
                     detail="An account with this email already exists. Please sign in with your password or enter the matching password.",
                 )
-        else:
+    _claim_pending_invite(db, invite, now)
+    _invite_attempts.clear(attempt_key)
+    if user:
+        if not user.password_hash:
             user.password_hash = hash_password(payload.password)
             db.add(
                 SignInMethod(
@@ -658,9 +701,6 @@ def onboard_and_accept_invite(
                 granted_by=invite.invited_by,
             )
         )
-
-    invite.status = "accepted"
-    invite.accepted_at = now
 
     write_audit_log(
         db,

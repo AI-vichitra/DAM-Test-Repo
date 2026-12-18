@@ -232,6 +232,14 @@ def delete_vertical(
 @router.get("/client-groups")
 def list_client_groups(ctx: AuthContext = Depends(require_auth), db: Session = Depends(get_db)):
     rows = db.scalars(select(ClientGroup).where(ClientGroup.org_id == ctx.org_id).order_by(ClientGroup.name.asc())).all()
+    scope = resolve_user_scope(db, ctx.org_id, ctx.user_id, ctx.role)
+    if not scope.is_org_admin:
+        visible_ids = set(db.scalars(select(Company.client_group_id).where(
+            Company.org_id == ctx.org_id,
+            Company.id.in_(scope.accessible_company_ids),
+            Company.client_group_id.is_not(None),
+        )).all())
+        rows = [group for group in rows if group.id in visible_ids]
     return [{"id": g.id, "name": g.name, "slug": g.slug} for g in rows]
 
 

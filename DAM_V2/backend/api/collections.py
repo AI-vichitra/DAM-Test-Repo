@@ -48,6 +48,10 @@ def _active_collection_share_role(db: Session, ctx: AuthContext, collection_id: 
     return best
 
 
+def _can_view_collection(db: Session, ctx: AuthContext, scope, collection: Collection) -> bool:
+    return bool(scope.is_org_admin or collection.owner_id == ctx.user_id or _active_collection_share_role(db, ctx, collection.id))
+
+
 @router.get("")
 def list_collections(ctx: AuthContext = Depends(require_auth), db: Session = Depends(get_db)):
     scope = resolve_user_scope(db, ctx.org_id, ctx.user_id, ctx.role)
@@ -58,7 +62,7 @@ def list_collections(ctx: AuthContext = Depends(require_auth), db: Session = Dep
     ).all()
     result = []
     for c in rows:
-        if not scope.is_org_admin and c.company_id not in scope.accessible_company_ids and c.owner_id != ctx.user_id:
+        if not _can_view_collection(db, ctx, scope, c):
             continue
         item_count = len(
             db.scalars(
@@ -175,6 +179,8 @@ def get_collection_items(collection_id: str, ctx: AuthContext = Depends(require_
         raise HTTPException(status_code=404, detail="Collection not found")
     scope = resolve_user_scope(db, ctx.org_id, ctx.user_id, ctx.role)
     share_role = _active_collection_share_role(db, ctx, col.id)
+    if not _can_view_collection(db, ctx, scope, col):
+        raise HTTPException(status_code=404, detail="Collection not found")
     can_edit = bool(scope.is_org_admin or col.owner_id == ctx.user_id or share_role == "edit")
     files = db.scalars(
         select(FileEntry)
@@ -232,7 +238,7 @@ def add_collection_item(
 
     scope = resolve_user_scope(db, ctx.org_id, ctx.user_id, ctx.role)
     share_role = _active_collection_share_role(db, ctx, col.id)
-    if not (scope.is_org_admin or col.owner_id == ctx.user_id or col.company_id in scope.accessible_company_ids or share_role == "edit"):
+    if not (scope.is_org_admin or col.owner_id == ctx.user_id or share_role == "edit"):
         raise HTTPException(status_code=403, detail="Insufficient permissions to edit this collection")
 
     entry, _ = _get_scoped_entry_or_404(db, ctx, payload.file_id)

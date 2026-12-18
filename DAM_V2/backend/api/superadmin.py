@@ -2,7 +2,7 @@ from datetime import timedelta
 import hmac
 from pathlib import Path
 import shutil
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
@@ -12,6 +12,7 @@ from backend.core.auth import require_superadmin
 from backend.core.bootstrap import seed_org_defaults
 from backend.core.mailer import send_email
 from backend.core.nomenclature import slugify_segment
+from backend.core.rate_limit import AttemptLimiter
 from backend.core.security import create_access_token, generate_otp_code, generate_token, utcnow
 from backend.core.storage import get_storage_adapter
 from backend.core.ulid import generate_id
@@ -44,14 +45,22 @@ from backend.models import (
 from backend.schemas.common import OrgCreateRequest, SuperadminLoginRequest
 
 router = APIRouter(prefix="/api/superadmin", tags=["superadmin"])
+_superadmin_attempts = AttemptLimiter(max_attempts=3, window_seconds=90)
 
 
 @router.post("/login")
-def superadmin_login(payload: SuperadminLoginRequest, response: Response):
+def superadmin_login(payload: SuperadminLoginRequest, request: Request, response: Response):
+    key = request.client.host if request.client else "unknown"
+    retry = _superadmin_attempts.retry_after(key)
+    if retry is not None:
+        raise HTTPException(status_code=429, detail="Too many failed login attempts", headers={"Retry-After": str(retry)})
     email_ok = hmac.compare_digest(payload.email.strip().lower(), settings.SUPERADMIN_EMAIL.strip().lower())
     pass_ok = hmac.compare_digest(payload.password, settings.SUPERADMIN_PASSWORD)
     if not (email_ok and pass_ok):
+        _superadmin_attempts.record_failure(key)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid superadmin credentials")
+
+    _superadmin_attempts.clear(key)
 
     token = create_access_token(
         subject=settings.SUPERADMIN_EMAIL,
@@ -270,52 +279,3 @@ def suspend_agency(
     )
     db.commit()
     return {"id": org.id, "status": org.status}
-
-
-@router.delete("/agencies/{org_id}")
-def delete_agency(
-    org_id: str,
-    _superadmin_email: str = Depends(require_superadmin),
-    db: Session = Depends(get_db),
-):
-    """Permanently delete an agency workspace, all its records, and its stored files."""
-    org = db.get(Organization, org_id)
-    if not org:
-        raise HTTPException(status_code=404, detail="Agency not found")
-
-    col_ids = list(db.scalars(select(Collection.id).where(Collection.org_id == org_id)).all())
-    if col_ids:
-        db.execute(delete(CollectionItem).where(CollectionItem.collection_id.in_(col_ids)))
-    db.execute(delete(Collection).where(Collection.org_id == org_id))
-    db.execute(delete(Favourite).where(Favourite.org_id == org_id))
-    db.execute(delete(InternalShare).where(InternalShare.org_id == org_id))
-    db.execute(delete(ShareLink).where(ShareLink.org_id == org_id))
-    db.execute(delete(FolderRequest).where(FolderRequest.org_id == org_id))
-    db.execute(delete(UploadSession).where(UploadSession.org_id == org_id))
-    db.execute(delete(FileVersion).where(FileVersion.org_id == org_id))
-    db.execute(update(FileEntry).where(FileEntry.org_id == org_id).values(source_file_id=None))
-    db.execute(delete(FileEntry).where(FileEntry.org_id == org_id))
-    db.execute(delete(AccessRequest).where(AccessRequest.org_id == org_id))
-    db.execute(delete(AccessGrant).where(AccessGrant.org_id == org_id))
-    db.execute(delete(GroupMember).where(GroupMember.org_id == org_id))
-    db.execute(delete(Group).where(Group.org_id == org_id))
-    db.execute(delete(Invite).where(Invite.org_id == org_id))
-    db.execute(delete(NomenclatureRule).where(NomenclatureRule.org_id == org_id))
-    db.execute(delete(Vocabulary).where(Vocabulary.org_id == org_id))
-    db.execute(delete(Project).where(Project.org_id == org_id))
-    db.execute(delete(Company).where(Company.org_id == org_id))
-    db.execute(delete(ClientGroup).where(ClientGroup.org_id == org_id))
-    db.execute(delete(Vertical).where(Vertical.org_id == org_id))
-    db.execute(delete(AgencyMembership).where(AgencyMembership.org_id == org_id))
-    db.execute(delete(AuditLog).where(AuditLog.org_id == org_id))
-    db.delete(org)
-    db.commit()
-
-    # Clean up stored files on disk for this org
-    storage = get_storage_adapter()
-    for prefix in (f"orgs/{org_id}", f"_chunks/{org_id}"):
-        p = Path(storage.get_local_path(f"{prefix}/_probe")).parent
-        if p.exists():
-            shutil.rmtree(p, ignore_errors=True)
-
-    return {"deleted": True, "id": org_id}

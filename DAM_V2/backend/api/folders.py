@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from backend.api.files import _get_scoped_entry_or_404, _serialize_file
 from backend.core.audit import write_audit_log
 from backend.core.auth import AuthContext, get_role_level, require_auth, require_role
-from backend.core.permission import can_user_do, resolve_user_scope
+from backend.core.permission import can_user_do, is_file_in_scope, resolve_user_scope
 from backend.core.security import utcnow
 from backend.core.ulid import generate_id
 from backend.database import get_db
@@ -61,6 +61,18 @@ def list_folder_requests(ctx: AuthContext = Depends(require_auth), db: Session =
     if get_role_level(ctx.role) < get_role_level("dept_head"):
         stmt = stmt.where(FolderRequest.requester_id == ctx.user_id)
     rows = db.scalars(stmt.order_by(FolderRequest.created_at.desc())).all()
+    if ctx.role == "dept_head":
+        scope = resolve_user_scope(db, ctx.org_id, ctx.user_id, ctx.role)
+        visible = []
+        for request in rows:
+            parent = db.scalar(select(FileEntry).where(
+                FileEntry.id == request.parent_folder_id,
+                FileEntry.org_id == ctx.org_id,
+                FileEntry.deleted_at.is_(None),
+            ))
+            if parent and is_file_in_scope(scope, parent):
+                visible.append(request)
+        rows = visible
     return [
         {
             "id": r.id,

@@ -221,6 +221,23 @@ def resolve_user_scope(db: Session, org_id: str, user_id: str, role: str) -> Use
         elif s.resource_type == "folder":
             scope.shared_folder_ids.add(s.resource_id)
 
+    if scope.shared_folder_ids:
+        folder_rows = db.execute(
+            select(FileEntry.id, FileEntry.parent_id).where(
+                FileEntry.org_id == org_id, FileEntry.type == "folder", FileEntry.deleted_at.is_(None)
+            )
+        ).all()
+        children: dict[str, list[str]] = {}
+        for folder_id, parent_id in folder_rows:
+            if parent_id:
+                children.setdefault(parent_id, []).append(folder_id)
+        pending = list(scope.shared_folder_ids)
+        while pending:
+            child_ids = children.get(pending.pop(), [])
+            new_ids = set(child_ids) - scope.shared_folder_ids
+            scope.shared_folder_ids.update(new_ids)
+            pending.extend(new_ids)
+
     return scope
 
 

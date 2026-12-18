@@ -23,8 +23,11 @@ def client(tmp_path: Path):
     from sqlalchemy.orm import sessionmaker
     from backend import config, database, main
     from backend.core.mailer import DEV_OUTBOX
+    from backend.api import auth as auth_api, superadmin as superadmin_api
 
     DEV_OUTBOX.clear()
+    auth_api._invite_attempts.clear_all()
+    superadmin_api._superadmin_attempts.clear_all()
     config.settings.DATABASE_URL = os.environ["DATABASE_URL"]
     config.settings.LOCAL_STORAGE_PATH = os.environ["LOCAL_STORAGE_PATH"]
     config.settings.APP_ENV = "test"

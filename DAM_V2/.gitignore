@@ -11,6 +11,7 @@ __pycache__/
 *.sqlite
 *.sqlite3
 storage/
+storage_test/
 .env
 
 # Frontend

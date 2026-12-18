@@ -28,7 +28,7 @@ import {
 
 const queryClient = new QueryClient();
 
-function ProtectedWorkspace({ children, requireAdmin }: { children: React.ReactNode; requireAdmin?: boolean }) {
+function ProtectedWorkspace({ children, requireAdmin, requireOrgAdmin }: { children: React.ReactNode; requireAdmin?: boolean; requireOrgAdmin?: boolean }) {
   const { me, loading } = useAuth();
   if (loading) {
     return (
@@ -44,6 +44,9 @@ function ProtectedWorkspace({ children, requireAdmin }: { children: React.ReactN
     return <Navigate to="/pending" replace />;
   }
   if (requireAdmin && me.active_role !== "admin" && me.active_role !== "dept_head") {
+    return <Navigate to="/browse" replace />;
+  }
+  if (requireOrgAdmin && me.active_role !== "admin") {
     return <Navigate to="/browse" replace />;
   }
   return <LayoutShell>{children}</LayoutShell>;
@@ -70,11 +73,11 @@ export function App() {
             <Route path="/trash" element={<ProtectedWorkspace><TrashPage /></ProtectedWorkspace>} />
             <Route path="/access-request" element={<ProtectedWorkspace><AccessRequestPage /></ProtectedWorkspace>} />
 
-            <Route path="/admin/structure" element={<ProtectedWorkspace requireAdmin><AdminStructurePage /></ProtectedWorkspace>} />
-            <Route path="/admin/users" element={<ProtectedWorkspace requireAdmin><AdminUsersPage /></ProtectedWorkspace>} />
+            <Route path="/admin/structure" element={<ProtectedWorkspace requireOrgAdmin><AdminStructurePage /></ProtectedWorkspace>} />
+            <Route path="/admin/users" element={<ProtectedWorkspace requireOrgAdmin><AdminUsersPage /></ProtectedWorkspace>} />
             <Route path="/admin/access" element={<ProtectedWorkspace requireAdmin><AdminAccessPage /></ProtectedWorkspace>} />
-            <Route path="/admin/nomenclature" element={<ProtectedWorkspace requireAdmin><AdminNomenclaturePage /></ProtectedWorkspace>} />
-            <Route path="/admin/audit" element={<ProtectedWorkspace requireAdmin><AdminAuditPage /></ProtectedWorkspace>} />
+            <Route path="/admin/nomenclature" element={<ProtectedWorkspace requireOrgAdmin><AdminNomenclaturePage /></ProtectedWorkspace>} />
+            <Route path="/admin/audit" element={<ProtectedWorkspace requireOrgAdmin><AdminAuditPage /></ProtectedWorkspace>} />
 
             <Route path="*" element={<Navigate to="/browse" replace />} />
           </Routes>

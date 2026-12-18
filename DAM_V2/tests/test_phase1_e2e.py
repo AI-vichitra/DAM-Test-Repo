@@ -170,6 +170,53 @@ def test_m4_access_scope_restricted_project_handover_and_expiry(client):
         json={"scope_type": "project", "scope_id": aurora_nda["id"], "reason": "Assigned to NDA pitch"},
     )
     assert req_r.status_code == 201
+
+    # Requests must refer to a real, same-org scope and valid datasets.
+    assert client.post(
+        "/api/access/requests",
+        headers=tushar_org_hdr,
+        json={"scope_type": "unknown", "scope_id": aurora_nda["id"], "reason": "Invalid scope type"},
+    ).status_code == 400
+    assert client.post(
+        "/api/access/requests",
+        headers=tushar_org_hdr,
+        json={"scope_type": "company", "scope_id": "missing-company", "reason": "Missing scope"},
+    ).status_code == 404
+    assert client.post(
+        "/api/access/requests",
+        headers=tushar_org_hdr,
+        json={"scope_type": "project", "scope_id": aurora_open["id"], "data_sets": ["NotARealDataset"], "reason": "Invalid dataset"},
+    ).status_code == 422
+
+    # Department Heads must not expose inactive users to the Access picker.
+    assert client.get("/api/users/list?status_filter=deactivated", headers=dh_hdr).json() == []
+
+    # A Department Head cannot decline a request outside their own vertical.
+    outside_req = client.post(
+        "/api/access/requests",
+        headers=tushar_org_hdr,
+        json={"scope_type": "vertical", "scope_id": b2b_vert["id"], "reason": "Outside Real Estate"},
+    )
+    assert outside_req.status_code == 201
+    assert client.post(
+        f"/api/access/requests/{outside_req.json()['id']}/decline",
+        headers=dh_hdr,
+        json={"note": "Outside scope"},
+    ).status_code == 403
+
+    # A Department Head may decline a request within their own scope.
+    in_scope_req = client.post(
+        "/api/access/requests",
+        headers=tushar_org_hdr,
+        json={"scope_type": "company", "scope_id": m3m["id"], "reason": "No longer needed"},
+    )
+    assert in_scope_req.status_code == 201
+    assert client.post(
+        f"/api/access/requests/{in_scope_req.json()['id']}/decline",
+        headers=dh_hdr,
+        json={"note": "Declined within scope"},
+    ).status_code == 200
+
     client.post(f"/api/access/requests/{req_r.json()['id']}/approve", headers=adm_hdr, json={"note": "Approved"})
     projs_after = client.get("/api/projects", headers=tushar_org_hdr).json()
     assert {p["id"] for p in projs_after} == {aurora_open["id"], aurora_nda["id"]}

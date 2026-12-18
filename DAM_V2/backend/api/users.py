@@ -26,7 +26,11 @@ def list_users(
     stmt = select(AgencyMembership, User).join(User, AgencyMembership.user_id == User.id).where(
         AgencyMembership.org_id == ctx.org_id
     )
-    if status_filter:
+    if ctx.role != "admin":
+        stmt = stmt.where(AgencyMembership.approval_status == "active")
+        if status_filter and status_filter != "active":
+            return []
+    elif status_filter:
         stmt = stmt.where(AgencyMembership.approval_status == status_filter)
     rows = db.execute(stmt.order_by(User.name.asc())).all()
     return [
