@@ -1,8 +1,16 @@
 <script setup lang="ts">
-import { defineShortcuts } from "~/composables/defineShortcuts";
+import { defineDamShortcuts as defineShortcuts } from "~/composables/defineShortcuts";
 const route = useRoute();
 const open = ref(false);
 const searchTerm = ref("");
+const datasetId = computed(() => typeof route.query.datasetId === "string" ? route.query.datasetId : undefined);
+const { orgType } = useRole();
+const isDriveDataset = computed(() => !!datasetId.value && (
+  orgType.value === "gdrive" || String(route.params.bucket || "").startsWith("gdrive_")
+));
+const searchEndpoint = computed(() => isDriveDataset.value
+  ? "/api/gdrive/search"
+  : `/api/files/${route.params?.bucket}/search`);
 
 defineShortcuts({
   meta_k: () => {
@@ -10,12 +18,13 @@ defineShortcuts({
   },
 });
 const { data: files, status } = await useFetch(
-  `/api/files/${route.params?.bucket}/search`,
+  searchEndpoint,
   {
     query: {
       q: searchTerm,
+      datasetId,
     },
-    watch: [searchTerm],
+    watch: [searchTerm, datasetId],
     key: "command-palette-files",
     transform: (
       data: { id: string; name: string; path: string; type: string; contentType?: string }[]
@@ -26,10 +35,9 @@ const { data: files, status } = await useFetch(
           label: getFolderPath(file.path) + "/",
           suffix: file.name,
           icon: fileIcon(file.contentType || file.type),
-          to:
-            file.type === "folder"
-              ? `/${route.params.bucket}/${file.id}`
-              : `/${route.params.bucket}/file/${file.id}`,
+          to: `${file.type === "folder"
+            ? `/${route.params.bucket}/${file.id}`
+            : `/${route.params.bucket}/file/${file.id}`}${datasetId.value ? `?datasetId=${encodeURIComponent(datasetId.value)}` : ""}`,
         })) || []
       );
     },

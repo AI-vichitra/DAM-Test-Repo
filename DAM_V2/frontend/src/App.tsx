@@ -4,20 +4,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { LayoutShell } from "./components/LayoutShell";
 import { SignInPage } from "./pages/SignInPage";
+import { LandingPage } from "./pages/LandingPage";
 import { InviteAcceptPage } from "./pages/InviteAcceptPage";
 import { PendingPage } from "./pages/PendingPage";
 import { SuperAdminPage } from "./pages/SuperAdminPage";
 import { BrowsePage } from "./pages/BrowsePage";
-import {
-  AccessRequestPage,
-  CollectionsPage,
-  FavouritesPage,
-  HomePage,
-  PublicSharePage,
-  RecentPage,
-  SharedPage,
-  TrashPage,
-} from "./pages/MemberViews";
+// Member-facing pages remain in MemberViews.tsx for later, but are disabled in the admin-only release.
 import { AdminAccessPage } from "./pages/AdminAccessPage";
 import {
   AdminAuditPage,
@@ -28,7 +20,7 @@ import {
 
 const queryClient = new QueryClient();
 
-function ProtectedWorkspace({ children, requireAdmin, requireOrgAdmin }: { children: React.ReactNode; requireAdmin?: boolean; requireOrgAdmin?: boolean }) {
+function ProtectedWorkspace({ children }: { children: React.ReactNode }) {
   const { me, loading } = useAuth();
   if (loading) {
     return (
@@ -43,11 +35,8 @@ function ProtectedWorkspace({ children, requireAdmin, requireOrgAdmin }: { child
   if (!me.active_org_id || me.active_approval_status !== "active") {
     return <Navigate to="/pending" replace />;
   }
-  if (requireAdmin && me.active_role !== "admin" && me.active_role !== "dept_head") {
-    return <Navigate to="/browse" replace />;
-  }
-  if (requireOrgAdmin && me.active_role !== "admin") {
-    return <Navigate to="/browse" replace />;
+  if (me.active_role !== "admin") {
+    return <Navigate to="/signin" replace />;
   }
   return <LayoutShell>{children}</LayoutShell>;
 }
@@ -58,28 +47,20 @@ export function App() {
       <AuthProvider>
         <BrowserRouter>
           <Routes>
+            <Route path="/" element={<LandingPage />} />
             <Route path="/signin" element={<SignInPage />} />
             <Route path="/invite/:token" element={<InviteAcceptPage />} />
             <Route path="/pending" element={<PendingPage />} />
             <Route path="/superadmin" element={<SuperAdminPage />} />
-            <Route path="/share/:token" element={<PublicSharePage />} />
-
-            <Route path="/home" element={<ProtectedWorkspace><HomePage /></ProtectedWorkspace>} />
             <Route path="/browse" element={<ProtectedWorkspace><BrowsePage /></ProtectedWorkspace>} />
-            <Route path="/recent" element={<ProtectedWorkspace><RecentPage /></ProtectedWorkspace>} />
-            <Route path="/favourites" element={<ProtectedWorkspace><FavouritesPage /></ProtectedWorkspace>} />
-            <Route path="/collections" element={<ProtectedWorkspace><CollectionsPage /></ProtectedWorkspace>} />
-            <Route path="/shared" element={<ProtectedWorkspace><SharedPage /></ProtectedWorkspace>} />
-            <Route path="/trash" element={<ProtectedWorkspace><TrashPage /></ProtectedWorkspace>} />
-            <Route path="/access-request" element={<ProtectedWorkspace><AccessRequestPage /></ProtectedWorkspace>} />
+            {/* Member/team roles and their routes are intentionally deferred. Keep their pages reusable. */}
+            <Route path="/admin/structure" element={<ProtectedWorkspace><AdminStructurePage /></ProtectedWorkspace>} />
+            <Route path="/admin/users" element={<ProtectedWorkspace><AdminUsersPage /></ProtectedWorkspace>} />
+            <Route path="/admin/access" element={<ProtectedWorkspace><AdminAccessPage /></ProtectedWorkspace>} />
+            <Route path="/admin/nomenclature" element={<ProtectedWorkspace><AdminNomenclaturePage /></ProtectedWorkspace>} />
+            <Route path="/admin/audit" element={<ProtectedWorkspace><AdminAuditPage /></ProtectedWorkspace>} />
 
-            <Route path="/admin/structure" element={<ProtectedWorkspace requireOrgAdmin><AdminStructurePage /></ProtectedWorkspace>} />
-            <Route path="/admin/users" element={<ProtectedWorkspace requireOrgAdmin><AdminUsersPage /></ProtectedWorkspace>} />
-            <Route path="/admin/access" element={<ProtectedWorkspace requireAdmin><AdminAccessPage /></ProtectedWorkspace>} />
-            <Route path="/admin/nomenclature" element={<ProtectedWorkspace requireOrgAdmin><AdminNomenclaturePage /></ProtectedWorkspace>} />
-            <Route path="/admin/audit" element={<ProtectedWorkspace requireOrgAdmin><AdminAuditPage /></ProtectedWorkspace>} />
-
-            <Route path="*" element={<Navigate to="/browse" replace />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
       </AuthProvider>

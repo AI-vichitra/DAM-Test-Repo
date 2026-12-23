@@ -40,6 +40,14 @@ const privilegeCards = computed<PrivilegeCard[]>(() =>
       visible: canApproveUsers.value,
     },
     {
+      title: "DAM Structure",
+      description: "Manage the organization hierarchy used by the DAM workspace: verticals, companies, projects, and datasets.",
+      icon: "lucide:network",
+      to: "/admin/hierarchy",
+      scope: "Organization Admin",
+      visible: isAdmin.value,
+    },
+    {
       title: "Department Hierarchy",
       description: "Create, nest, and organize client departments and structural workspace teams.",
       icon: "lucide:network",

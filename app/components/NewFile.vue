@@ -1,7 +1,7 @@
 <script setup>
 import { useFolder } from "~/composables/useFolder";
 import { useRole } from "~/composables/useRole";
-import { useToast } from "~/composables/useToast";
+import { useDamToast as useToast } from "~/composables/useToast";
 import { resolveFolderCreationMode } from "~~/shared/utils/folder-creation-policy";
 import { resolveDriveRouteFolderId } from "~~/shared/utils/drive-storage";
 

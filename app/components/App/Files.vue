@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { defineShortcuts } from "~/composables/defineShortcuts";
+import { defineDamShortcuts as defineShortcuts } from "~/composables/defineShortcuts";
 import { useFolder } from "~/composables/useFolder";
 import { useFiles } from "~/composables/useFiles";
 import { usePreview } from "~/composables/usePreview";
 import { useSelected } from "~/composables/useSelected";
 import { useRole } from "~/composables/useRole";
 import { useFileActions } from "~/composables/useFileActions";
-import { useToast } from "~/composables/useToast";
+import { useDamToast as useToast } from "~/composables/useToast";
 import { isGoogleDriveAsset } from "~/utils/damModal";
 import { dispatchDroppedFiles } from "~~/shared/utils/upload-dispatch";
 import { useUploadDestination } from "~/composables/useUploadDestination";
@@ -32,7 +32,7 @@ const { files, loading, error, onSort, onFilter, refresh } =
 const { showPreview } = usePreview();
 const { selected, toggleSelected, resetSelected } = useSelected();
 const view = useState<string>("view", () => "grid");
-const { canUpload, canCreateFolder, canDelete } = useRole();
+const { canUpload, canCreateFolder, canDelete, isAdmin } = useRole();
 const { deleteFiles, deleting } = useFileActions();
 const toast = useToast();
 const storageTarget = useState<"local" | "gdrive">("upload-storage-target", () => "local");
@@ -46,6 +46,18 @@ const actionsOpen = ref(false);
 const assetControlsPanel = ref<HTMLElement | null>(null);
 const restoring = ref(false);
 const isTrash = computed(() => props.endpoint === "trash");
+const datasetId = computed(() => typeof route.query.datasetId === "string" ? route.query.datasetId : null);
+const datasetContext = ref<{ id: string; name: string; ancestors: Array<{ id: string; nodeType: string; name: string }>; folder: { id: string; name: string } } | null>(null);
+
+watch([datasetId, isAdmin], async ([id, admin]) => {
+  datasetContext.value = null;
+  if (!id || !admin) return;
+  try {
+    datasetContext.value = await $fetch(`/api/admin/hierarchy/${encodeURIComponent(id)}`);
+  } catch (error: any) {
+    toast.add({ title: "Dataset context unavailable", description: error?.data?.message || "The linked dataset could not be loaded.", color: "error" });
+  }
+}, { immediate: true });
 
 const closeActions = () => {
   actionsOpen.value = false;
@@ -241,6 +253,12 @@ defineShortcuts({
     <AppMain :title="displayTitle" :description="description" :icon="icon">
     <!-- Pending User Approvals Banner for Org Admins -->
     <AppPendingApprovals />
+
+    <div v-if="datasetContext" class="mb-4 rounded-2xl border border-indigo-500/25 bg-indigo-500/5 px-4 py-3">
+      <p class="text-xs font-semibold uppercase tracking-wide text-indigo-400">Dataset context</p>
+      <p class="mt-1 text-sm font-semibold text-[var(--dam-ink)]">{{ datasetContext.ancestors.map((item) => item.name).join(" / ") }}</p>
+      <p class="mt-1 text-xs text-[var(--dam-muted)]">Uploads from this view are restricted to {{ datasetContext.folder.name }}.</p>
+    </div>
 
     <template #actions>
       <FavoritesPicker v-if="showFavoritePicker" />

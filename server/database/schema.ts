@@ -52,6 +52,33 @@ export const orgDepartments = pgTable(
   ]
 );
 
+// Typed organization hierarchy used by the admin DAM workspace.
+// Keeps the existing orgDepartments model intact for current role/access flows
+// while introducing the DAM_V2 organization > vertical > company > project > dataset shape.
+export const orgHierarchyNodes = pgTable(
+  "org_hierarchy_nodes",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    nodeType: text("node_type").notNull(), // vertical | company | project | dataset
+    name: text("name").notNull(),
+    parentId: text("parent_id"),
+    folderId: text("folder_id"),
+    gdriveFolderId: text("gdrive_folder_id"),
+    status: text("status").default("active").notNull(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+  },
+  (t) => [
+    index("idx_org_hierarchy_org_parent").on(t.organizationId, t.parentId),
+    index("idx_org_hierarchy_org_type").on(t.organizationId, t.nodeType),
+    index("idx_org_hierarchy_folder").on(t.folderId),
+    index("idx_org_hierarchy_gdrive_folder").on(t.gdriveFolderId),
+  ],
+);
+
 export const deptInvites = pgTable("dept_invites", {
   id: text("id").primaryKey(),              // ULID
   organizationId: text("organization_id").notNull(),
@@ -233,6 +260,7 @@ export const files = pgTable(
     userId: text("user_id").notNull(),
     organizationId: text("organization_id").default("org_default").notNull(),
     departmentId: text("department_id"),
+    hierarchyDatasetId: text("hierarchy_dataset_id"),
     processingStatus: text("processing_status").default("pending_processing").notNull(),
     sharedCount: integer("shared_count").default(0).notNull(),
     createdAt: createdAt,
@@ -248,6 +276,7 @@ export const files = pgTable(
     index("idx_files_type_parent").on(t.type, t.parentId),
     index("idx_files_org").on(t.organizationId),
     index("idx_files_department_id").on(t.departmentId),
+    index("idx_files_hierarchy_dataset").on(t.hierarchyDatasetId),
     index("idx_files_processing_status").on(t.processingStatus),
   ]
 );

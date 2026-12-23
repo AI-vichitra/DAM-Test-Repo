@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { useBucket } from "~/composables/useBucket";
-import { useToast } from "~/composables/useToast";
+import { useDamToast as useToast } from "~/composables/useToast";
 
 const toast = useToast();
 const { bucket } = useBucket();

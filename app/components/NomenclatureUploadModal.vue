@@ -225,6 +225,7 @@ const handleUpload = async () => {
               folderId: props.folderId,
               relativePath: targetRelativePath,
               departmentId: props.destinationId,
+              datasetId: typeof route.query.datasetId === "string" ? route.query.datasetId : undefined,
             },
           });
 

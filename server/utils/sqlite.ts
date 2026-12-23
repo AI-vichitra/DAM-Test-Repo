@@ -36,6 +36,24 @@ const ensureTablesExist = (db: Database.Database) => {
     CREATE INDEX IF NOT EXISTS idx_pipeline_audit_org ON pipeline_audit_logs(organization_id);
     CREATE INDEX IF NOT EXISTS idx_pipeline_audit_file ON pipeline_audit_logs(file_id);
     CREATE INDEX IF NOT EXISTS idx_pipeline_audit_stage ON pipeline_audit_logs(stage);
+
+    CREATE TABLE IF NOT EXISTS org_hierarchy_nodes (
+      id TEXT PRIMARY KEY NOT NULL,
+      organization_id TEXT NOT NULL,
+      node_type TEXT NOT NULL CHECK (node_type IN ('vertical', 'company', 'project', 'dataset')),
+      name TEXT NOT NULL,
+      parent_id TEXT,
+      folder_id TEXT,
+      gdrive_folder_id TEXT,
+      status TEXT DEFAULT 'active' NOT NULL,
+      metadata TEXT,
+      created_by TEXT NOT NULL,
+      created_at TEXT DEFAULT (CURRENT_TIMESTAMP) NOT NULL,
+      updated_at TEXT DEFAULT (CURRENT_TIMESTAMP) NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_org_hierarchy_org_parent ON org_hierarchy_nodes(organization_id, parent_id);
+    CREATE INDEX IF NOT EXISTS idx_org_hierarchy_org_type ON org_hierarchy_nodes(organization_id, node_type);
+    CREATE INDEX IF NOT EXISTS idx_org_hierarchy_folder ON org_hierarchy_nodes(folder_id);
   `);
 };
 
@@ -54,8 +72,12 @@ const ensureColumnsExist = (db: Database.Database) => {
       parent_id: "TEXT DEFAULT 'root' NOT NULL",
       organization_id: "TEXT DEFAULT 'org_default' NOT NULL",
       department_id: "TEXT",
+      hierarchy_dataset_id: "TEXT",
       processing_status: "TEXT DEFAULT 'pending_processing' NOT NULL",
       shared_count: "INTEGER DEFAULT 0 NOT NULL",
+    },
+    org_hierarchy_nodes: {
+      gdrive_folder_id: "TEXT",
     },
     users: {
       organization_id: "TEXT DEFAULT 'org_default' NOT NULL",
@@ -164,6 +186,7 @@ export const useSqliteDrizzle = (databasePath: string) => {
   sqliteDatabase.pragma("foreign_keys = ON");
   ensureTablesExist(sqliteDatabase);
   ensureColumnsExist(sqliteDatabase);
+  sqliteDatabase.exec("CREATE INDEX IF NOT EXISTS idx_org_hierarchy_gdrive_folder ON org_hierarchy_nodes(gdrive_folder_id)");
 
   const origPrepare = sqliteDatabase.prepare.bind(sqliteDatabase);
   sqliteDatabase.prepare = ((source: string) =>

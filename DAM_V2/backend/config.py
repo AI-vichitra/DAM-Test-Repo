@@ -14,7 +14,7 @@ class Settings(BaseSettings):
 
     APP_NAME: str = "DAM_V2"
     APP_ENV: str = "development"
-    BASE_URL: str = "http://localhost:8000"
+    BASE_URL: str = "http://localhost:8051"
     FRONTEND_URL: str = "http://localhost:5173"
 
     SECRET_KEY: str = "dev-secret-key-change-in-production-32bytes"
@@ -26,7 +26,7 @@ class Settings(BaseSettings):
 
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
-    GOOGLE_REDIRECT_URL: str = "http://localhost:8000/api/auth/google/callback"
+    GOOGLE_REDIRECT_URL: str = "http://localhost:8051/api/auth/google/callback"
 
     DATABASE_URL: str = f"sqlite:///{(BASE_DIR / 'dam_v2.db').as_posix()}"
 

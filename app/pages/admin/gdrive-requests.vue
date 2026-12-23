@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRole } from "~/composables/useRole";
-import { useToast } from "~/composables/useToast";
+import { useDamToast as useToast } from "~/composables/useToast";
 
 const { isAdmin, orgType } = useRole();
 const toast = useToast();

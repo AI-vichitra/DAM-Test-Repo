@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useFolder } from "~/composables/useFolder";
 import { useRole } from "~/composables/useRole";
-import { useToast } from "~/composables/useToast";
+import { useDamToast as useToast } from "~/composables/useToast";
 
 const route = useRoute();
 const { loggedIn } = useUserSession();

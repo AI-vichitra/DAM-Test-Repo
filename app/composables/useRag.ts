@@ -1,5 +1,5 @@
 import RagProgressModal from "~/components/RagProgressModal.vue";
-import { useOverlay } from "./useOverlay";
+import { useDamOverlay as useOverlay } from "./useOverlay";
 
 export function useRag() {
   const overlay = useOverlay();

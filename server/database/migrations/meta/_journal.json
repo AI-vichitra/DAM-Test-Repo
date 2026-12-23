@@ -211,6 +211,27 @@
       "when": 1786680000000,
       "tag": "0029_add_folder_nomenclature",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1798008000000,
+      "tag": "0031_add_typed_org_hierarchy",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1798040000000,
+      "tag": "0032_add_file_hierarchy_dataset",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1798120000000,
+      "tag": "0033_add_hierarchy_gdrive_folder",
+      "breakpoints": true
     }
   ]
 }

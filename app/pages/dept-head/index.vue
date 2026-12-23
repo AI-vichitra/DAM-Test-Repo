@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, computed, watch } from "vue";
 import { useRole } from "~/composables/useRole";
-import { useToast } from "~/composables/useToast";
+import { useDamToast as useToast } from "~/composables/useToast";
 import { getDepartmentName } from "~~/shared/constants/departments";
 import { getRoleLabel } from "~~/shared/constants/roles";
 

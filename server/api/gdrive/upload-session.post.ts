@@ -17,6 +17,7 @@ import { planFileUpload } from "~~/shared/utils/file-collision";
 import { resolveDepartmentUploadTarget, resolveDriveUploadParent } from "~~/shared/utils/department-upload";
 import { normalizeUploadRelativePath } from "~~/shared/utils/folder-upload-target";
 import { requireValidFolderPath } from "~~/server/utils/folderNomenclature";
+import { validateDatasetUploadTarget } from "~~/server/utils/hierarchyDataset";
 
 export default defineEventHandler(async (event) => {
   const user = await requireFilePermission(event, "canUpload");
@@ -38,6 +39,7 @@ export default defineEventHandler(async (event) => {
     parentId?: string;
     folderId?: string;
     departmentId?: string;
+    datasetId?: string;
     relativePath?: string;
   }>(event);
 
@@ -97,6 +99,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const selectedFolder = await getAuthorizedGDriveFolder(token, parentId, driveAccess.allowedRootIds);
+  await validateDatasetUploadTarget(orgId || "org_default", String(body.datasetId || "").trim() || null, parentId, "gdrive", token);
   const selectedDepartmentId = driveAccess.departments.find(
     d => d.gdriveFolderId === selectedFolder.authorizedRootId,
   )?.id;

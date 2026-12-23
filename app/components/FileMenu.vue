@@ -6,7 +6,7 @@ import { useMove } from "~/composables/useMove";
 import { useCopy } from "~/composables/useCopy";
 import { useRename } from "~/composables/useRename";
 import { useShare } from "~/composables/useShare";
-import { useToast } from "~/composables/useToast";
+import { useDamToast as useToast } from "~/composables/useToast";
 import { useRole } from "~/composables/useRole";
 import { useRag } from "~/composables/useRag";
 

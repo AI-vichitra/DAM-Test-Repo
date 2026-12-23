@@ -1,5 +1,6 @@
 import { searchFilesWithFacets } from "~~/server/utils/db";
 import { requireFilePermission } from "~~/server/utils/permission";
+import { authorizeDatasetScope } from "~~/server/utils/hierarchyDataset";
 
 /**
  * Faceted search endpoint.
@@ -19,6 +20,7 @@ export default defineEventHandler(async (event) => {
   const q = query.q || undefined;
   const type = query.type || undefined;
   const page = query.page ? parseInt(query.page as string, 10) : 1;
+  const datasetId = await authorizeDatasetScope(orgId, query.datasetId, (user as any).role || "");
 
   // Parse comma-separated tags
   const tags = query.tags
@@ -43,5 +45,6 @@ export default defineEventHandler(async (event) => {
     metaFilters: Object.keys(metaFilters).length > 0 ? metaFilters : undefined,
     type,
     page,
+    datasetId,
   });
 });

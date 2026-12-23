@@ -1,7 +1,7 @@
 import { ref } from "vue";
 import { isGoogleDriveAsset } from "~/utils/damModal";
 import { useRole } from "./useRole";
-import { useToast } from "./useToast";
+import { useDamToast as useToast } from "./useToast";
 
 export function useMoveAsset() {
   const route = useRoute();

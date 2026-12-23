@@ -73,6 +73,18 @@ export default defineNuxtConfig({
   icon: {
     mode: "svg",
   },
+  // Keep production builds deterministic and offline-safe. This app does not
+  // declare externally hosted web fonts; icons are bundled as SVGs above.
+  fonts: {
+    providers: {
+      adobe: false,
+      google: false,
+      googleicons: false,
+      bunny: false,
+      fontshare: false,
+      fontsource: false,
+    },
+  },
   vite: {
     server: {
       hmr: {

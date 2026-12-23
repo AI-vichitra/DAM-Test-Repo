@@ -1,6 +1,6 @@
 import Publish from "~/components/Publish.vue";
-import { useOverlay } from "./useOverlay";
-import { useToast } from "./useToast";
+import { useDamOverlay as useOverlay } from "./useOverlay";
+import { useDamToast as useToast } from "./useToast";
 
 type PublishProps = {
   visibility?: string;

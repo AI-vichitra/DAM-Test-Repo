@@ -7,7 +7,7 @@ export interface ToastItem {
   timeout?: number;
 }
 
-export function useToast() {
+export function useDamToast() {
   const toasts = useState<ToastItem[]>("app-toasts-state", () => []);
 
   function add(toast: ToastItem) {

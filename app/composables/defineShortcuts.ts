@@ -1,6 +1,6 @@
 import { onMounted, onUnmounted } from "vue";
 
-export function defineShortcuts(shortcuts: Record<string, any>) {
+export function defineDamShortcuts(shortcuts: Record<string, any>) {
   if (import.meta.server) return;
 
   onMounted(() => {

@@ -1,5 +1,5 @@
 import { useRole } from "./useRole";
-import { useToast } from "./useToast";
+import { useDamToast as useToast } from "./useToast";
 import { isGoogleDriveAsset } from "~/utils/damModal";
 
 export function useFileActions() {

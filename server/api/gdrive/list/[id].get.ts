@@ -7,6 +7,9 @@ import { eq, and } from "drizzle-orm";
 import { getFileType } from "~~/shared/utils/helper";
 import { mergeGDriveListing } from "~~/shared/utils/gdrive-listing";
 import { processFileDuplicates } from "~~/shared/utils/file-collision";
+import { authorizeDatasetScope } from "~~/server/utils/hierarchyDataset";
+import { orgHierarchyNodes } from "~~/server/database/schema";
+import { getAuthorizedGDriveFolder } from "~~/server/utils/gdrive";
 
 export default defineEventHandler(async (event) => {
   const user = await requireFilePermission(event, "canView");
@@ -34,10 +37,26 @@ export default defineEventHandler(async (event) => {
 
   const token = await getGDriveAccessToken(adminUserId);
   const targetId = id === "root" ? connection.folderId : id;
+  const query = getQuery(event);
+  const datasetId = await authorizeDatasetScope(orgId || "org_default", query.datasetId as string | undefined, user.role || "");
 
   // Guard: reject invalid/empty folder IDs before hitting the GDrive API
   if (!targetId || targetId === "." || targetId === ".." || targetId.startsWith(".")) {
     throw createError({ status: 400, message: `Invalid GDrive folder ID: "${targetId}". Please check your GDrive connection settings.` });
+  }
+
+  let datasetFolderId: string | null = null;
+  if (datasetId) {
+    const [dataset] = await db.select({ gdriveFolderId: orgHierarchyNodes.gdriveFolderId }).from(orgHierarchyNodes).where(and(
+      eq(orgHierarchyNodes.id, datasetId),
+      eq(orgHierarchyNodes.organizationId, orgId || "org_default"),
+      eq(orgHierarchyNodes.nodeType, "dataset"),
+    )).limit(1);
+    if (!dataset?.gdriveFolderId) {
+      throw createError({ status: 409, message: "This dataset is not linked to a Google Drive folder." });
+    }
+    datasetFolderId = dataset.gdriveFolderId;
+    await getAuthorizedGDriveFolder(token, targetId, new Set([datasetFolderId]));
   }
 
   let rawFiles: Awaited<ReturnType<typeof listGDriveFolder>> = [];
@@ -69,7 +88,6 @@ export default defineEventHandler(async (event) => {
       );
     }
   }
-  const query = getQuery(event);
   const data = rawFiles.map((file) => {
     const effectiveMimeType = file.shortcutDetails?.targetMimeType || file.mimeType;
     const isFolder = effectiveMimeType === "application/vnd.google-apps.folder";
@@ -81,6 +99,7 @@ export default defineEventHandler(async (event) => {
       duplicateOfId: file.shortcutDetails?.targetId,
       bucketName: "gdrive",
       storageProvider: "gdrive" as const,
+      hierarchyDatasetId: datasetId,
       size: file.size ? parseInt(file.size, 10) : 0,
       path: file.id,
       visibility: "private",

@@ -6,6 +6,7 @@ import { useDrizzle } from "~~/server/utils/drizzle";
 import { files, orgDepartments } from "~~/server/database/schema";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { isRagArtifactName } from "~~/shared/utils/rag-artifact";
+import { authorizeDatasetScope } from "~~/server/utils/hierarchyDataset";
 
 function formatSnippet(text: string, maxLength = 250): string {
   if (!text) return "";
@@ -140,7 +141,7 @@ async function queryPinecone(
 
 export default defineEventHandler(async (event) => {
   const user = await requireFilePermission(event, "canView");
-  const { q, bucket } = getQuery(event) as { q: string; bucket: string };
+  const { q, bucket, datasetId } = getQuery(event) as { q: string; bucket: string; datasetId?: string };
 
   if (!q || !q.trim()) {
     return [];
@@ -155,6 +156,7 @@ export default defineEventHandler(async (event) => {
   const userId = (user as any).id;
   const userRole = (user as any).role || "user";
   const isAdminUser = userRole === "admin" || userRole === "superadmin";
+  const authorizedDatasetId = await authorizeDatasetScope(orgId, datasetId, userRole);
   const bucketName = bucket || "org";
 
   // Build department permission filter for Pinecone (Admins & Superadmins see all org vectors)
@@ -188,11 +190,11 @@ export default defineEventHandler(async (event) => {
     Promise.all(
       // Search for each term individually — union results
       searchTerms.map(term =>
-        searchFiles(bucketName, term, orgId, userId, userRole, accessibleDepts).catch(() => [] as any[])
+        searchFiles(bucketName, term, orgId, userId, userRole, accessibleDepts, authorizedDatasetId).catch(() => [] as any[])
       )
     ),
     // Also search org_departments table by name for matching departments/clients
-    useDrizzle()
+    authorizedDatasetId ? Promise.resolve([] as any[]) : useDrizzle()
       .select({
         id: orgDepartments.id,
         name: orgDepartments.name,
@@ -340,6 +342,7 @@ export default defineEventHandler(async (event) => {
           .where(and(
             inArray(files.id, semanticFileIds),
             eq(files.organizationId, orgId),
+            authorizedDatasetId ? eq(files.hierarchyDatasetId, authorizedDatasetId) : undefined,
             isNull(files.deletedAt),
           ));
 
@@ -368,6 +371,7 @@ export default defineEventHandler(async (event) => {
             .where(and(
               inArray(files.id, parentFileIds),
               eq(files.organizationId, orgId),
+              authorizedDatasetId ? eq(files.hierarchyDatasetId, authorizedDatasetId) : undefined,
               isNull(files.deletedAt),
             ));
         }

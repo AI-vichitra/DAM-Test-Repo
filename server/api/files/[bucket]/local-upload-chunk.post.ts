@@ -18,6 +18,7 @@ import { requireValidFolderPath } from "~~/server/utils/folderNomenclature";
 import { resolveLocalDepartmentUploadTarget } from "~~/shared/utils/department-upload";
 import { enqueueIngestionJob } from "~~/server/utils/ingestionQueue";
 import { logPipelineEvent } from "~~/server/utils/auditLogger";
+import { validateDatasetUploadTarget } from "~~/server/utils/hierarchyDataset";
 
 const normalizeRelativePath = (value: string) => {
   const normalized = value.replace(/\\/g, "/").replace(/^\/+/, "");
@@ -100,6 +101,8 @@ export default defineEventHandler(async (event) => {
   }
 
   let parentId = String(query.parentId || headers["x-parent-id"] || "root");
+  const datasetId = String(query.datasetId || headers["x-dataset-id"] || "").trim() || null;
+  await validateDatasetUploadTarget(orgId, datasetId, parentId);
   const requestedDepartmentId = String(query.departmentId || headers["x-department-id"] || "").trim();
   let departmentId = (user as any).departmentId || null;
 
@@ -287,6 +290,7 @@ export default defineEventHandler(async (event) => {
       size: fileSize,
       userId: user.id,
       departmentId,
+      hierarchyDatasetId: datasetId,
       processingStatus: "pending_processing",
       dimensions,
       md5,

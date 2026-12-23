@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useDebounceFn } from "@vueuse/core";
-import { defineShortcuts } from "~/composables/defineShortcuts";
+import { defineDamShortcuts as defineShortcuts } from "~/composables/defineShortcuts";
 import { useBucket } from "~/composables/useBucket";
 
 const route = useRoute();
@@ -63,7 +63,7 @@ const doSearch = useDebounceFn(async (q: string) => {
   loading.value = true;
   try {
     const data = await $fetch<SearchResult[]>("/api/search/smart", {
-      query: { q, bucket: bucketName.value },
+      query: { q, bucket: bucketName.value, datasetId: typeof route.query.datasetId === "string" ? route.query.datasetId : undefined },
     });
     results.value = data || [];
     hoveredFile.value = results.value[0] || null;

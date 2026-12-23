@@ -1,20 +1,14 @@
 import React, { useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
-  Clock,
   FileText,
   FolderKanban,
   FolderTree,
-  Home,
   KeyRound,
-  Layers,
   LogOut,
   Menu,
   Search,
-  Share2,
-  Star,
   Tag,
-  Trash2,
   Users,
   X,
 } from "lucide-react";
@@ -28,13 +22,7 @@ interface NavItem {
 }
 
 const PRIMARY_NAV: NavItem[] = [
-  { to: "/home", label: "Home", icon: Home },
   { to: "/browse", label: "Browse", icon: FolderKanban },
-  { to: "/recent", label: "Recent", icon: Clock },
-  { to: "/favourites", label: "Favourites", icon: Star },
-  { to: "/collections", label: "Collections", icon: Layers },
-  { to: "/shared", label: "Shared", icon: Share2 },
-  { to: "/trash", label: "Trash", icon: Trash2 },
 ];
 
 const ADMIN_NAV: NavItem[] = [
@@ -52,7 +40,7 @@ export function LayoutShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const role = me?.active_role || "";
-  const adminNav = role === "admin" ? ADMIN_NAV : role === "dept_head" ? ADMIN_NAV.filter((item) => item.to === "/admin/access") : [];
+  const adminNav = role === "admin" ? ADMIN_NAV : [];
   const activeAgency = agencies.find((a) => a.org_id === me?.active_org_id);
   const displayName = me?.user.name || me?.user.email || "User";
   const initials = getInitials(displayName);
@@ -138,20 +126,6 @@ export function LayoutShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        <div className="pt-4">
-          <NavLink
-            to="/access-request"
-            onClick={() => setMobileOpen(false)}
-            className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
-                isActive ? "bg-[#334155] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"
-              }`
-            }
-          >
-            <KeyRound className="h-3.5 w-3.5 shrink-0" />
-            <span>Request access</span>
-          </NavLink>
-        </div>
       </nav>
 
       {/* Bottom user footer */}

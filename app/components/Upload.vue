@@ -2,7 +2,7 @@
 import { useFolder } from "~/composables/useFolder";
 import { uploadFileToLocalStorage } from "~/composables/useLocalUpload";
 import { useRole } from "~/composables/useRole";
-import { useToast } from "~/composables/useToast";
+import { useDamToast as useToast } from "~/composables/useToast";
 import { resolveDriveRouteFolderId, resolveUploadStorageTarget } from "~~/shared/utils/drive-storage";
 import { resolveUploadPickerMode } from "~~/shared/utils/upload-picker";
 import { type UploadDestination } from "~~/shared/utils/department-upload";
@@ -481,6 +481,7 @@ const uploadFile = async (file: File) => {
           folderId: selectedFolderId.value,
           relativePath,
           departmentId: selectedDestinationId.value,
+          datasetId: typeof route.query.datasetId === "string" ? route.query.datasetId : undefined,
         },
       });
 
@@ -676,6 +677,7 @@ const uploadFile = async (file: File) => {
     bucket: String(route.params.bucket || "org"),
     parentId: localParentId.value,
     departmentId: selectedDestinationId.value,
+    datasetId: typeof route.query.datasetId === "string" ? route.query.datasetId : null,
     relativePath: targetRelativePath,
     dimensions,
     signal: uploadProgressTracker.getAbortSignal(),

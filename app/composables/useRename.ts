@@ -1,7 +1,7 @@
 import { isGoogleDriveAsset } from "~/utils/damModal";
 import Rename from "~/components/Rename.vue";
-import { useToast } from "./useToast";
-import { useOverlay } from "./useOverlay";
+import { useDamToast as useToast } from "./useToast";
+import { useDamOverlay as useOverlay } from "./useOverlay";
 
 export function useRename() {
   const route = useRoute();

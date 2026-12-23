@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useToast } from "~/composables/useToast";
+import { useDamToast as useToast } from "~/composables/useToast";
 
 const { data, refresh } = useFetch("/api/superadmin/session");
 const { data: stats, refresh: refreshStats } = useFetch<any>("/api/superadmin/stats", {

@@ -21,6 +21,7 @@ import { deletePineconeFileVectors } from "./pinecone";
 import { logPipelineEvent } from "./auditLogger";
 import { cleanPath, getFileType, formatTrashTimestamp, getVisibility } from "../../shared/utils/helper";
 import { FILE_PERMISSION_KEYS, getAccessibleDepartmentIds, resolvePermission } from "../../shared/utils/access-control";
+import { authorizeDatasetScope, resolveDatasetIdForFolder } from "./hierarchyDataset";
 
 const perPage = 100;
 
@@ -48,6 +49,7 @@ const fileColumns = {
   storagePath: files.storagePath,
   duplicateOfId: files.duplicateOfId,
   parentId: files.parentId,
+  hierarchyDatasetId: files.hierarchyDatasetId,
   bucketName: files.bucketName,
   type: files.type,
   contentType: files.contentType,
@@ -352,7 +354,9 @@ export const getFiles = async (event, userId) => {
   filters.push(isNull(files.deletedAt));
   filters.push(sql`(json_extract(${files.assetMetadata}, '$.source') IS NULL OR json_extract(${files.assetMetadata}, '$.source') != 'rag')`);
   filters.push(sql`${files.name} NOT LIKE '%_parsed.md'`);
-  const includeEntireDrive = queryString["filters[drive]"] === "true";
+  const datasetId = await authorizeDatasetScope(orgId, queryString.datasetId as string | undefined, role || "");
+  if (datasetId) filters.push(eq(files.hierarchyDatasetId, datasetId));
+  const includeEntireDrive = queryString["filters[drive]"] === "true" || Boolean(datasetId);
   if (!includeEntireDrive) {
     if (parentId === "root") {
       filters.push(or(eq(files.parentId, "root"), isNull(files.parentId)));
@@ -594,6 +598,7 @@ export const ensurePath = async (
           userId: userId,
           organizationId,
           departmentId: userObj?.departmentId || null,
+          hierarchyDatasetId: await resolveDatasetIdForFolder(organizationId, current.id),
           processingStatus: "processed",
           createdAt: new Date(),
           updatedAt: new Date(),
@@ -660,6 +665,7 @@ export const ensurePath = async (
               userId: userId,
               organizationId,
               departmentId: userObj?.departmentId || null,
+              hierarchyDatasetId: await resolveDatasetIdForFolder(organizationId, current.id),
               processingStatus: "processed",
               createdAt: new Date(),
               updatedAt: new Date(),
@@ -729,6 +735,7 @@ export const insertUpdateFile = async (
   }
 
   const processingStatus = data.processingStatus || "pending_processing";
+  const hierarchyDatasetId = data.hierarchyDatasetId || data.datasetId || await resolveDatasetIdForFolder(organizationId, targetParentId);
 
   const file = await getFile(bucketName, logicalPath, undefined, organizationId);
   if (file) {
@@ -744,6 +751,7 @@ export const insertUpdateFile = async (
         duplicateOfId: data.duplicateOfId || null,
         name: logicalPath.split("/").pop() || file.name,
         departmentId: resolvedDepartmentId || file.departmentId,
+        hierarchyDatasetId,
         processingStatus: processingStatus || file.processingStatus,
       })
       .where(eq(files.id, file.id));
@@ -762,6 +770,7 @@ export const insertUpdateFile = async (
     userId: data.userId,
     organizationId,
     departmentId: resolvedDepartmentId,
+    hierarchyDatasetId,
     processingStatus,
     bucketName: bucketName,
     parentId: targetParentId,
@@ -858,7 +867,8 @@ export const searchFiles = async (
   orgId?: string,
   userId?: string,
   userRole?: string,
-  accessibleDepartmentIds?: string[]
+  accessibleDepartmentIds?: string[],
+  datasetId?: string | null,
 ) => {
   const effectiveOrgId = orgId || "org_default";
   const filters: any[] = [];
@@ -888,6 +898,7 @@ export const searchFiles = async (
 
   // 🔸 Strict tenant + trash + internal artifact filtering
   filters.push(eq(files.organizationId, effectiveOrgId));
+  if (datasetId) filters.push(eq(files.hierarchyDatasetId, datasetId));
   filters.push(isNull(files.deletedAt));
   filters.push(sql`(json_extract(${files.assetMetadata}, '$.source') IS NULL OR json_extract(${files.assetMetadata}, '$.source') != 'rag')`);
   filters.push(sql`${files.name} NOT LIKE '%_parsed.md'`);
@@ -1094,12 +1105,14 @@ export const getFavorites = async (event: any, userId: string) => {
   const params = getRouterParams(event);
   const currentUser = await getUser(userId);
   const orgId = currentUser?.organizationId || "org_default";
+  const datasetId = await authorizeDatasetScope(orgId, queryString.datasetId as string | undefined, currentUser?.role || "");
   const favoriteFilters: any[] = [
     eq(favorites.userId, userId),
     eq(files.bucketName, params.bucket),
     eq(files.organizationId, orgId),
     isNull(files.deletedAt),
   ];
+  if (datasetId) favoriteFilters.push(eq(files.hierarchyDatasetId, datasetId));
 
   if (queryString["filters[contentType]"]) {
     favoriteFilters.push(eq(files.type, queryString["filters[contentType]"] as string));
@@ -1148,7 +1161,10 @@ export const getFavorites = async (event: any, userId: string) => {
   const nextPage = data.length === perPage ? Number(queryString.page) + 1 : null;
   return { data, nextPage };
 };
-export const getSharedWithMe = async (userId: string, queryString: any) => {
+export const getSharedWithMe = async (userId: string, queryString: any, orgId = "org_default", role = "") => {
+  const datasetId = await authorizeDatasetScope(orgId, queryString.datasetId as string | undefined, role);
+  const filters: any[] = [eq(shared.userId, userId), eq(files.organizationId, orgId), isNull(files.deletedAt)];
+  if (datasetId) filters.push(eq(files.hierarchyDatasetId, datasetId));
   let dataQuery = useDrizzle()
     .select({
       ...fileColumns,
@@ -1157,7 +1173,7 @@ export const getSharedWithMe = async (userId: string, queryString: any) => {
     })
     .from(shared)
     .leftJoin(files, eq(shared.fileId, files.id))
-    .where(and(eq(shared.userId, userId), isNull(files.deletedAt)))
+    .where(and(...filters))
     .$dynamic();
 
   // 🔸 Sorting
@@ -1179,6 +1195,9 @@ export const getSharedWithMe = async (userId: string, queryString: any) => {
 export const getPublished = async (event: any, userId: string, orgId?: string) => {
   const queryString = getQuery(event);
   const filters = [];
+  const currentUser = await getUser(userId);
+  const effectiveOrgId = orgId || currentUser?.organizationId || "org_default";
+  const datasetId = await authorizeDatasetScope(effectiveOrgId, queryString.datasetId as string | undefined, currentUser?.role || "");
 
   let dataQuery = useDrizzle()
     .select({
@@ -1193,13 +1212,14 @@ export const getPublished = async (event: any, userId: string, orgId?: string) =
     .$dynamic();
 
   // 🔸 Filtering
-  if (orgId) {
-    filters.push(eq(files.organizationId, orgId));
+  if (effectiveOrgId) {
+    filters.push(eq(files.organizationId, effectiveOrgId));
   } else {
     filters.push(eq(files.userId, userId));
   }
   filters.push(eq(files.visibility, "public"));
   filters.push(isNull(files.deletedAt));
+  if (datasetId) filters.push(eq(files.hierarchyDatasetId, datasetId));
 
   if (queryString["filters[contentType]"]) {
     filters.push(eq(files.type, queryString["filters[contentType]"] as string));
@@ -1235,6 +1255,7 @@ export const getRecent = async (event: any, userId: string) => {
 
   const currentUser = await getUser(userId);
   const orgId = currentUser?.organizationId || "org_default";
+  const datasetId = await authorizeDatasetScope(orgId, queryString.datasetId as string | undefined, currentUser?.role || "");
 
   const filters = [];
 
@@ -1244,6 +1265,7 @@ export const getRecent = async (event: any, userId: string) => {
     filters.push(eq(files.bucketName, bucketName));
   }
   filters.push(isNull(files.deletedAt));
+  if (datasetId) filters.push(eq(files.hierarchyDatasetId, datasetId));
 
   // Time window: only uploads and activity from the previous 12 hours
   const twelveHoursAgoSec = Math.floor(Date.now() / 1000) - 12 * 3600;
@@ -1409,6 +1431,9 @@ export const shareFiles = async (
       await useDrizzle().insert(users).values(newUserObj);
       user = newUserObj as any;
     }
+    if (sender?.organizationId && user.organizationId !== sender.organizationId) {
+      throw createError({ status: 403, message: "Files can only be shared with members of the same organization." });
+    }
 
     for (const file of filesList) {
       const existing = await useDrizzle()
@@ -1429,7 +1454,7 @@ export const shareFiles = async (
             fileId: file.id,
             userId: user.id,
             role: member.role || "viewer",
-            organizationId: user.organizationId || sender?.organizationId || "org_default",
+            organizationId: sender?.organizationId || user.organizationId || "org_default",
             createdAt: new Date(),
           });
 
@@ -1840,12 +1865,14 @@ export const getTrashed = async (event: any, userId: string) => {
   const currentUser = await getUser(userId);
   const orgId = currentUser?.organizationId || "org_default";
   const role = currentUser?.role;
+  const datasetId = await authorizeDatasetScope(orgId, queryString.datasetId as string | undefined, role || "");
   const userDept = currentUser?.departmentId;
 
   const filters = [];
   filters.push(eq(files.bucketName, bucketName));
   filters.push(eq(files.organizationId, orgId));
   filters.push(isNotNull(files.deletedAt));
+  if (datasetId) filters.push(eq(files.hierarchyDatasetId, datasetId));
 
   if (bucketName === "org" && role !== "admin") {
     if (userDept) {
@@ -2177,6 +2204,7 @@ export const moveItem = async (bucketName: string, itemId: string, targetParentI
       .update(files)
       .set({
         parentId: targetParentId,
+        hierarchyDatasetId: await resolveDatasetIdForFolder(orgId || item.organizationId, targetParentId),
         path: newPath,
         storagePath: newPath,
         preview: item.type === "image" ? newPath : item.preview,
@@ -2235,6 +2263,19 @@ export const moveItem = async (bucketName: string, itemId: string, targetParentI
         else await copyBlob(sourceStoragePath, itemNewPath);
       }
     }
+
+    // Re-evaluate dataset membership after changing the root folder's parent.
+    // Descendant parent IDs remain stable, so walking them now sees the new tree.
+    for (const dbItem of dbItems) {
+      const datasetId = await resolveDatasetIdForFolder(
+        orgId || dbItem.organizationId,
+        dbItem.id === itemId ? targetParentId : dbItem.parentId,
+      );
+      await useDrizzle().update(files).set({ hierarchyDatasetId: datasetId }).where(and(
+        eq(files.id, dbItem.id),
+        eq(files.organizationId, dbItem.organizationId),
+      ));
+    }
   }
   return { success: true };
 };
@@ -2287,6 +2328,7 @@ export const copyItem = async (bucketName: string, itemId: string, newName: stri
     visibility: file.visibility,
     organizationId: file.organizationId,
     departmentId: file.departmentId ?? null,
+    hierarchyDatasetId: await resolveDatasetIdForFolder(orgId || file.organizationId, file.parentId),
     md5: file.md5,
     assetMetadata: file.assetMetadata,
     tags: file.tags,
@@ -2795,12 +2837,14 @@ export const searchFilesWithFacets = async (
     metaFilters,
     type,
     page = 1,
+    datasetId,
   }: {
     q?: string;
     tags?: string[];
     metaFilters?: Record<string, string | string[]>;
     type?: string;
     page?: number;
+    datasetId?: string | null;
   }
 ) => {
   const db = useDrizzle();
@@ -2809,6 +2853,7 @@ export const searchFilesWithFacets = async (
     eq(files.bucketName, bucketName),
     isNull(files.deletedAt),
   ];
+  if (datasetId) conditions.push(eq(files.hierarchyDatasetId, datasetId));
 
   // Text search across filename, path, tags, and metadata
   if (q) {

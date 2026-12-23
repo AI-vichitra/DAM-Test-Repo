@@ -3,6 +3,7 @@ type LocalUploadOptions = {
   bucket: string;
   parentId: string;
   departmentId?: string | null;
+  datasetId?: string | null;
   relativePath?: string;
   dimensions?: string | null;
   signal?: AbortSignal;
@@ -26,6 +27,7 @@ export function uploadFileToLocalStorage(options: LocalUploadOptions): Promise<a
         relativePath: options.relativePath || file.name,
       });
       if (options.departmentId) query.set("departmentId", options.departmentId);
+      if (options.datasetId) query.set("datasetId", options.datasetId);
 
       const xhr = new XMLHttpRequest();
       const onAbort = () => {
@@ -114,6 +116,7 @@ export function uploadFileToLocalStorage(options: LocalUploadOptions): Promise<a
               isFinalChunk: isFinalChunk ? "1" : "0",
             });
             if (options.departmentId) query.set("departmentId", options.departmentId);
+            if (options.datasetId) query.set("datasetId", options.datasetId);
 
             const xhr = new XMLHttpRequest();
             const onAbort = () => {

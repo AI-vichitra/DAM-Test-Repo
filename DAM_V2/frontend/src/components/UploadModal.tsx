@@ -101,7 +101,6 @@ export function UploadModal({
   } | null>(null);
   const [customFilename, setCustomFilename] = useState("");
   const [nameConfirmed, setNameConfirmed] = useState(false);
-  const [showNameEditor, setShowNameEditor] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -111,7 +110,6 @@ export function UploadModal({
     setNamingWarn(null);
     setCustomFilename("");
     setNameConfirmed(false);
-    setShowNameEditor(false);
     setProgress(0);
     setFile(null);
     setDescription("");
@@ -201,7 +199,6 @@ export function UploadModal({
           setNamingWarn(null);
         } else {
           setNameConfirmed(false);
-          setShowNameEditor(true);
           setNamingWarn({
             originalName: file.name,
             suggestedName: res.suggested_name,
@@ -308,7 +305,6 @@ export function UploadModal({
 
       setProgress(100);
       if (res.status === "nomenclature_warning") {
-        setShowNameEditor(true);
         setNameConfirmed(false);
         setNamingWarn({
           originalName: res.original_filename || file.name,
@@ -477,7 +473,6 @@ export function UploadModal({
                     setNamingConflict(null);
                     setNamingWarn(null);
                     setNameConfirmed(false);
-                    setShowNameEditor(false);
                     setCustomFilename(chosen ? chosen.name : "");
                   }}
                 />
@@ -519,18 +514,6 @@ export function UploadModal({
                       </button>
                     </div>
                   )}
-
-                  <div>
-                    <label className="mb-1 block text-[11px] font-medium text-amber-900">
-                      Rename or edit filename before saving
-                    </label>
-                    <input
-                      type="text"
-                      value={customFilename}
-                      onChange={(e) => setCustomFilename(e.target.value)}
-                      className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-[#3B66F5] focus:outline-none"
-                    />
-                  </div>
                 </div>
               )}
 
@@ -543,14 +526,6 @@ export function UploadModal({
                       <code className="break-all font-semibold">{customFilename || file.name}</code>
                     </span>
                   </div>
-                  {showNameEditor && (
-                    <input
-                      type="text"
-                      value={customFilename}
-                      onChange={(e) => setCustomFilename(e.target.value)}
-                      className="w-full rounded-lg border border-emerald-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-[#3B66F5] focus:outline-none"
-                    />
-                  )}
                 </div>
               )}
 

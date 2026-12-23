@@ -1,6 +1,6 @@
 import Share from "~/components/Share.vue";
-import { useOverlay } from "./useOverlay";
-import { useToast } from "./useToast";
+import { useDamOverlay as useOverlay } from "./useOverlay";
+import { useDamToast as useToast } from "./useToast";
 
 export function useShare() {
   const route = useRoute();
@@ -17,7 +17,11 @@ export function useShare() {
     try {
       const data = await $fetch<{ status: string; message?: string }>(`/api/files/${route.params.bucket}/share`, {
         method: "POST",
-        body: { files, members },
+        body: {
+          files,
+          members,
+          datasetId: typeof route.query.datasetId === "string" ? route.query.datasetId : undefined,
+        },
       });
       modal.close();
       toast.add({

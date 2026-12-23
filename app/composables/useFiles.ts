@@ -81,6 +81,7 @@ export function useFiles(endpoint: MaybeRefOrGetter<string | undefined> = "root"
               sortBy: sortBy.value,
               order: order.value,
               t: requestTimestamp,
+              datasetId: typeof route.query.datasetId === "string" ? route.query.datasetId : undefined,
               ...filterQuery,
             },
             timeout: 30000,

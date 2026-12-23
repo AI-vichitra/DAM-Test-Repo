@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, withKeys, withModifiers } from "vue";
 import { useRole } from "~/composables/useRole";
-import { useToast } from "~/composables/useToast";
+import { useDamToast as useToast } from "~/composables/useToast";
 
 const { isAdmin } = useRole();
 
