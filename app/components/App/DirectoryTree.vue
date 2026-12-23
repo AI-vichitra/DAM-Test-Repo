@@ -137,6 +137,7 @@ const libraryLinks = computed(() => [
   { label: "All assets", icon: "lucide:layout-grid", to: `/${bucketName.value}` },
   { label: "Recent", icon: "lucide:clock-3", to: `/${bucketName.value}/recent` },
   { label: "Favorites", icon: "lucide:star", to: `/${bucketName.value}/favorites` },
+  { label: "Collections", icon: "lucide:layers-3", to: `/${bucketName.value}/collections` },
   { label: "Shared with me", icon: "lucide:circle-user", to: `/${bucketName.value}/shared` },
   { label: "Published", icon: "lucide:globe-2", to: `/${bucketName.value}/published` },
   { label: "Trash", icon: "lucide:trash-2", to: `/${bucketName.value}/trash` },

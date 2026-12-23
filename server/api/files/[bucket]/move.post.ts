@@ -1,5 +1,6 @@
 import { ensureFile, moveItem, getFolder } from "~~/server/utils/db";
 import { verifyBucket, requireFileDepartmentAccess } from "~~/server/utils/permission";
+import { logOrganizationEvent } from "~~/server/utils/organizationAudit";
 
 export default defineEventHandler(async (event) => {
   const { bucket, user } = await verifyBucket(event, "canRename");
@@ -23,5 +24,7 @@ export default defineEventHandler(async (event) => {
     await requireFileDepartmentAccess(user, body.parentId);
   }
   // Perform the move
-  return await moveItem(bucket.name, body.file.id, body.parentId, orgId);
+  const result = await moveItem(bucket.name, body.file.id, body.parentId, orgId);
+  await logOrganizationEvent({ organizationId: orgId, actorUserId: user.id, action: "asset_move", resourceType: "asset", resourceId: body.file.id, details: { destinationFolderId: body.parentId } });
+  return result;
 });

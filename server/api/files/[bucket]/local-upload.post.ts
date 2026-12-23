@@ -319,6 +319,8 @@ export default defineEventHandler(async (event) => {
       contentType,
       size: fileSize,
       userId: user.id,
+      authorId: user.id,
+      custodianId: user.id,
       departmentId,
       hierarchyDatasetId: datasetId,
       processingStatus: "pending_processing",

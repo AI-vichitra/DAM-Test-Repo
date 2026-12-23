@@ -1,5 +1,6 @@
 import { deleteFiles, ensureFile } from "~~/server/utils/db";
 import { requireFileDepartmentAccess, verifyBucket } from "~~/server/utils/permission";
+import { logOrganizationEvent } from "~~/server/utils/organizationAudit";
 
 export default defineEventHandler(async (event) => {
   const { bucket, user } = await verifyBucket(event, "canDelete");
@@ -12,6 +13,7 @@ export default defineEventHandler(async (event) => {
   }
   const response = await deleteFiles(bucket.name, files, orgId);
   if (response.success) {
+    await logOrganizationEvent({ organizationId: orgId, actorUserId: user.id, action: "asset_trash", resourceType: "asset", details: { fileIds: files } });
     return {
       status: "success",
     };

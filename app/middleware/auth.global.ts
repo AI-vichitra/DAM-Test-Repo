@@ -18,7 +18,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   }
 
   // Public routes: auth pages + superadmin (handled by its own middleware)
-  const publicRoutes = ["/auth/signin", "/auth/invite", "/auth/select-storage", "/auth/complete-profile", "/auth/pending", "/auth/org-pending", "/auth/suspended", "/superadmin", "/admin/gdrive-setup"];
+  const publicRoutes = ["/auth/signin", "/auth/invite", "/auth/select-storage", "/auth/complete-profile", "/auth/pending", "/auth/org-pending", "/auth/suspended", "/superadmin", "/admin/gdrive-setup", "/share/"];
   if (publicRoutes.some((r) => to.path.startsWith(r))) return;
 
   if (!loggedIn.value) {

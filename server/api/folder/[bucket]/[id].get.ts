@@ -1,5 +1,5 @@
 import { getFolder, getBreadcrumb, getOrgDepartments } from "~~/server/utils/db";
-import { verifyBucket } from "~~/server/utils/permission";
+import { requireFileViewAccess, verifyBucket } from "~~/server/utils/permission";
 import {
   getGDriveAccessToken,
   getGDriveConnection,
@@ -16,6 +16,7 @@ export default defineEventHandler(async (event) => {
   const orgId = user?.organizationId || "org_default";
 
   if (!params.id) return null;
+  await requireFileViewAccess(user, params.id);
 
   try {
     // 1. Check departments (supports "dept_123", raw id "123", or gdriveFolderId)

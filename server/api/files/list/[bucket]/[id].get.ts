@@ -1,5 +1,5 @@
 import { getFiles, getFolder, getBreadcrumb } from "~~/server/utils/db";
-import { requireFileDepartmentAccess, verifyBucket } from "~~/server/utils/permission";
+import { requireFileViewAccess, verifyBucket } from "~~/server/utils/permission";
 import { getVisibility } from "~~/shared/utils/helper";
 import { useDrizzle } from "~~/server/utils/drizzle";
 import { files } from "~~/server/database/schema";
@@ -10,7 +10,7 @@ import { isRagArtifactName } from "~~/shared/utils/rag-artifact";
 export default defineEventHandler(async (event) => {
   const { user } = await verifyBucket(event, "canView");
   const { bucket, id } = getRouterParams(event);
-  await requireFileDepartmentAccess(user, id);
+  await requireFileViewAccess(user, id);
 
   // Self-healing: Ensure root level files have parentId = "root" and soft-delete legacy RAG markdown artifacts asynchronously
   if (id === "root") {

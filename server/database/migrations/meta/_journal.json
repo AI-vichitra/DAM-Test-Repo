@@ -232,6 +232,48 @@
       "when": 1798120000000,
       "tag": "0033_add_hierarchy_gdrive_folder",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1798120001000,
+      "tag": "0034_asset_collections",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1798120002000,
+      "tag": "0035_dam_parity",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1798120003000,
+      "tag": "0036_asset_group_shares",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1798120004000,
+      "tag": "0037_file_derivatives",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1798120005000,
+      "tag": "0038_org_audit_hierarchy_vocab",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1798120006000,
+      "tag": "0039_gdrive_version_notes",
+      "breakpoints": true
     }
   ]
 }

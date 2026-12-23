@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const route = useRoute();
 definePageMeta({
   validate: async (route) => {
     const reserved = ["admin", "superadmin", "auth", "dept-head", "gdrive"];
@@ -9,5 +10,5 @@ definePageMeta({
 </script>
 
 <template>
-  <AppLibraryLanding kind="shared" />
+  <SharedManagement :bucket="String(route.params.bucket)" />
 </template>

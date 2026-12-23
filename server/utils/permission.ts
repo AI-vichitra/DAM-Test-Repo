@@ -2,9 +2,9 @@ import { getBucket, getFolder, getItemById, getOrgDepartments, isOrganizationSus
 import { hasMinRole, ORG_BUCKET_NAME } from "~~/shared/constants/roles";
 import type { UserRole } from "~~/shared/constants/roles";
 import type { FilePermissionKey } from "~~/shared/utils/access-control";
-import { users, buckets, shared } from "~~/server/database/schema";
+import { users, buckets, files, shared, assetShares, assetGroupMembers, collectionItems } from "~~/server/database/schema";
 import { useDrizzle } from "~~/server/utils/drizzle";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt, isNull, or } from "drizzle-orm";
 
 
 export const getFileDepartmentId = async (fileId: string, orgId: string) => {
@@ -115,6 +115,38 @@ export const requireFileViewAccess = async (user: any, fileId?: string | null) =
     .where(and(eq(shared.fileId, fileId), eq(shared.userId, user.id)))
     .limit(1);
   if (sharedGrant) return;
+
+  const now = new Date();
+  const memberships = await useDrizzle().select({ groupId: assetGroupMembers.groupId }).from(assetGroupMembers).where(and(
+    eq(assetGroupMembers.organizationId, user.organizationId || "org_default"), eq(assetGroupMembers.userId, user.id),
+  ));
+  const targetIds = [user.id, ...memberships.map((membership) => membership.groupId)];
+  const activeConditions = [
+    eq(assetShares.organizationId, user.organizationId || "org_default"),
+    inArray(assetShares.targetUserId, targetIds),
+    isNull(assetShares.revokedAt),
+    or(isNull(assetShares.expiresAt), gt(assetShares.expiresAt, now)),
+  ];
+  const resourceIds = [fileId];
+  let currentId = fileId;
+  const visited = new Set(resourceIds);
+  for (let depth = 0; depth < 32; depth++) {
+    const [current] = await useDrizzle().select({ parentId: files.parentId }).from(files).where(and(eq(files.id, currentId), eq(files.organizationId, user.organizationId || "org_default"))).limit(1);
+    const parentId = current?.parentId;
+    if (!parentId || parentId === "root" || visited.has(parentId)) break;
+    visited.add(parentId);
+    resourceIds.push(parentId);
+    currentId = parentId;
+  }
+  const [directGrant] = await useDrizzle().select({ id: assetShares.id }).from(assetShares).where(and(
+    ...activeConditions, inArray(assetShares.resourceType, ["file", "folder"]), inArray(assetShares.resourceId, resourceIds),
+  )).limit(1);
+  if (directGrant) return;
+  const [collectionGrant] = await useDrizzle().select({ id: assetShares.id }).from(assetShares)
+    .innerJoin(collectionItems, eq(collectionItems.collectionId, assetShares.resourceId))
+    .where(and(...activeConditions, eq(assetShares.resourceType, "collection"), eq(collectionItems.fileId, fileId)))
+    .limit(1);
+  if (collectionGrant) return;
 
   await requireFileDepartmentAccess(user, fileId);
 };

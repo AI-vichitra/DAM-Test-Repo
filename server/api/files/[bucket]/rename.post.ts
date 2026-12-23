@@ -1,5 +1,6 @@
 import { ensureFile, renameItem } from "~~/server/utils/db";
 import { requireFileDepartmentAccess, verifyBucket } from "~~/server/utils/permission";
+import { logOrganizationEvent } from "~~/server/utils/organizationAudit";
 
 const isValidItemName = (value: string) => {
   return (
@@ -35,5 +36,6 @@ export default defineEventHandler(async (event) => {
 
   await renameItem(bucket.name, body.file.id, name, orgId);
   const renamedFile = await ensureFile(bucket.name, body.file.id, orgId);
+  await logOrganizationEvent({ organizationId: orgId, actorUserId: user.id, action: "asset_rename", resourceType: file.type, resourceId: file.id, resourceName: name, details: { oldName: file.name } });
   return { status: "success", file: renamedFile };
 });

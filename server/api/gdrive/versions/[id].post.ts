@@ -1,0 +1,30 @@
+import { and, eq, isNull } from "drizzle-orm";
+import { files, gdriveVersionNotes } from "~~/server/database/schema";
+import { useDrizzle } from "~~/server/utils/drizzle";
+import { getVersionDriveAccess } from "~~/server/utils/gdriveVersionAccess";
+import { requireFileDepartmentAccess, requireFilePermission } from "~~/server/utils/permission";
+import { ulid } from "ulidx";
+import { logOrganizationEvent } from "~~/server/utils/organizationAudit";
+
+export default defineEventHandler(async (event) => {
+  const user = await requireFilePermission(event, "canUpload");
+  const id = getRouterParam(event, "id")!;
+  const orgId = user.organizationId || "org_default";
+  await requireFileDepartmentAccess(user, id);
+  const [file] = await useDrizzle().select().from(files).where(and(eq(files.id, id), eq(files.organizationId, orgId), isNull(files.deletedAt))).limit(1);
+  if (!file || file.type === "folder") throw createError({ status: 404, message: "File not found." });
+  const parts = await readMultipartFormData(event);
+  const part = parts?.find((item) => item.name === "file" && item.filename);
+  if (!part?.data.length) throw createError({ status: 400, message: "Choose a non-empty file version." });
+  const note = String(parts?.find((item) => item.name === "note")?.data?.toString("utf8") || "").trim();
+  if (note.length > 1000) throw createError({ status: 400, message: "Version notes must be 1,000 characters or fewer." });
+  const { token } = await getVersionDriveAccess(user);
+  const response = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(id)}?uploadType=media`, { method: "PATCH", headers: { Authorization: `Bearer ${token}`, "Content-Type": part.type || "application/octet-stream" }, body: part.data });
+  if (!response.ok) throw createError({ status: response.status, message: "Google Drive could not save this file version." });
+  const revision = await $fetch<{ headRevisionId?: string }>(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, query: { fields: "headRevisionId" }, timeout: 15000 }).catch(() => ({}));
+  if (note && revision.headRevisionId) await useDrizzle().insert(gdriveVersionNotes).values({ id: ulid(), organizationId: orgId, fileId: id, revisionId: revision.headRevisionId, note, createdBy: user.id, createdAt: new Date() });
+  const nextVersion = (file.version || 1) + 1;
+  const [updated] = await useDrizzle().update(files).set({ version: nextVersion, size: part.data.length, contentType: part.type || file.contentType, updatedAt: new Date() }).where(and(eq(files.id, id), eq(files.organizationId, orgId))).returning();
+  await logOrganizationEvent({ organizationId: orgId, actorUserId: user.id, action: "asset_version_upload", resourceType: "file", resourceId: id, resourceName: file.name, details: { version: nextVersion, revisionId: revision.headRevisionId, note, storage: "google_drive" } });
+  return updated;
+});

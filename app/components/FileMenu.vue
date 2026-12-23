@@ -5,7 +5,6 @@ import { usePublish } from "~/composables/usePublish";
 import { useMove } from "~/composables/useMove";
 import { useCopy } from "~/composables/useCopy";
 import { useRename } from "~/composables/useRename";
-import { useShare } from "~/composables/useShare";
 import { useDamToast as useToast } from "~/composables/useToast";
 import { useRole } from "~/composables/useRole";
 import { useRag } from "~/composables/useRag";
@@ -17,7 +16,7 @@ const { openPublish } = usePublish();
 const { openMove } = useMove();
 const { openCopy } = useCopy();
 const { openRename } = useRename();
-const { openShare } = useShare();
+const assetShareOpen = ref(false);
 const props = defineProps({
   file: {
     type: Object,
@@ -213,7 +212,7 @@ const fileMenuItems = computed(() => {
       label: "Share",
       icon: "lucide:user-plus",
       onSelect: () => {
-        openShare([props.file]);
+        assetShareOpen.value = true;
       },
     });
   }
@@ -383,4 +382,5 @@ onBeforeUnmount(() => {
       </Transition>
     </Teleport>
   </template>
+  <AssetShareModal v-if="assetShareOpen" :file="file" @close="assetShareOpen = false" />
 </template>

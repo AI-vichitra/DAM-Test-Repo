@@ -13,7 +13,7 @@ import {
   like,
 } from "drizzle-orm";
 import { ulid } from "ulidx";
-import { users, files, buckets, favorites, shared, nomenclatures, folderRequests, organizations, orgDepartments, orgPermissions, gdriveFolders, orgGDriveRules, userPermissionOverrides, userDepartmentAccess, deptInvites, userOrganizations } from "../database/schema";
+import { users, files, buckets, favorites, shared, nomenclatures, folderRequests, organizations, orgDepartments, orgPermissions, gdriveFolders, orgGDriveRules, userPermissionOverrides, userDepartmentAccess, deptInvites, userOrganizations, fileVersions, assetShares, assetShareLinks, collectionItems } from "../database/schema";
 import { useDrizzle } from "./drizzle";
 import { copyBlob, moveBlob } from "./blob";
 import { enqueueIngestionJob } from "./ingestionQueue";
@@ -42,7 +42,7 @@ const hasOtherStorageReference = async (storagePath: string, excludedId: string)
   return Boolean(reference);
 };
 
-const fileColumns = {
+export const fileColumns = {
   id: files.id,
   name: files.name,
   path: files.path,
@@ -54,6 +54,7 @@ const fileColumns = {
   type: files.type,
   contentType: files.contentType,
   size: files.size,
+  version: files.version,
   preview: files.preview,
   visibility: files.visibility,
   sharedCount: files.sharedCount,
@@ -752,6 +753,9 @@ export const insertUpdateFile = async (
         name: logicalPath.split("/").pop() || file.name,
         departmentId: resolvedDepartmentId || file.departmentId,
         hierarchyDatasetId,
+        description: data.description ?? file.description ?? "",
+        authorId: data.authorId || file.authorId || data.userId,
+        custodianId: data.custodianId || file.custodianId || data.userId,
         processingStatus: processingStatus || file.processingStatus,
       })
       .where(eq(files.id, file.id));
@@ -771,6 +775,9 @@ export const insertUpdateFile = async (
     organizationId,
     departmentId: resolvedDepartmentId,
     hierarchyDatasetId,
+    description: data.description || "",
+    authorId: data.authorId || data.userId,
+    custodianId: data.custodianId || data.userId,
     processingStatus,
     bucketName: bucketName,
     parentId: targetParentId,
@@ -892,6 +899,9 @@ export const searchFiles = async (
       tags: files.tags,
       customMetadata: files.customMetadata,
       assetMetadata: files.assetMetadata,
+      description: files.description,
+      authorId: files.authorId,
+      custodianId: files.custodianId,
     })
     .from(files)
     .$dynamic();
@@ -1806,6 +1816,14 @@ export const deleteFiles = async (bucketName: string, items: string[], orgId?: s
       }
     }
 
+    const historicalVersions = await useDrizzle().select().from(fileVersions).where(inArray(fileVersions.fileId, alreadyTrashedIds));
+    await Promise.all(historicalVersions.map((version) => localBlob().del(version.storagePath).catch(() => undefined)));
+    await useDrizzle().delete(fileVersions).where(inArray(fileVersions.fileId, alreadyTrashedIds));
+    await useDrizzle().delete(collectionItems).where(inArray(collectionItems.fileId, alreadyTrashedIds));
+    await useDrizzle().delete(assetShares).where(and(eq(assetShares.resourceType, "file"), inArray(assetShares.resourceId, alreadyTrashedIds)));
+    await useDrizzle().delete(assetShareLinks).where(and(eq(assetShareLinks.resourceType, "file"), inArray(assetShareLinks.resourceId, alreadyTrashedIds)));
+    await useDrizzle().delete(shared).where(inArray(shared.fileId, alreadyTrashedIds));
+
     await useDrizzle()
       .delete(files)
       .where(inArray(files.id, alreadyTrashedIds));
@@ -2320,6 +2338,9 @@ export const copyItem = async (bucketName: string, itemId: string, newName: stri
     contentType: file.contentType,
     dimensions: file.dimensions,
     userId: userId, // The user performing the copy
+    authorId: file.authorId || file.userId,
+    custodianId: userId,
+    description: file.description || "",
     bucketName: bucketName,
     parentId: file.parentId,
     createdAt: new Date(),
@@ -2812,13 +2833,16 @@ export const getNomenclatureForDept = async (orgId: string, departmentId?: strin
 export const updateFileMetadata = async (
   fileId: string,
   orgId: string,
-  data: { tags?: string[]; customMetadata?: Record<string, any> }
+  data: { tags?: string[]; customMetadata?: Record<string, any>; description?: string; authorId?: string; custodianId?: string }
 ) => {
   const [updated] = await useDrizzle()
     .update(files)
     .set({
       tags: data.tags,
       customMetadata: data.customMetadata,
+      description: data.description,
+      authorId: data.authorId,
+      custodianId: data.custodianId,
       updatedAt: new Date(),
     })
     .where(and(eq(files.id, fileId), eq(files.organizationId, orgId)))

@@ -50,25 +50,10 @@ export function useMoveAsset() {
 
     try {
       if (isGDrive) {
-        try {
-          await $fetch("/api/gdrive/move", {
-            method: "POST",
-            body: {
-              fileId: file.id,
-              targetFolderId: targetFolder.id,
-              currentParentId: file.parentId,
-            },
-          });
-        } catch (gdriveErr: any) {
-          console.warn("[Move Asset] GDrive move failed, attempting local DAM move fallback:", gdriveErr);
-          await $fetch(`/api/files/${encodeURIComponent(bucket)}/move`, {
-            method: "POST",
-            body: {
-              file: { id: file.id },
-              parentId: targetFolder.id,
-            },
-          });
-        }
+        await $fetch("/api/gdrive/move", {
+          method: "POST",
+          body: { fileId: file.id, targetFolderId: targetFolder.id, currentParentId: file.parentId },
+        });
       } else {
         await $fetch(`/api/files/${encodeURIComponent(bucket)}/move`, {
           method: "POST",

@@ -13,6 +13,17 @@ const REQUIRED_PARENT: Record<HierarchyType, HierarchyType | null> = {
 };
 
 export async function validateHierarchyParent(orgId: string, type: HierarchyType, parentId: string | null) {
+  // A data set can belong directly to a company (company level assets) or to
+  // a project. Other hierarchy relationships remain strictly typed.
+  if (type === "dataset" && parentId) {
+    const [parent] = await useDrizzle().select({ nodeType: orgHierarchyNodes.nodeType }).from(orgHierarchyNodes).where(and(
+      eq(orgHierarchyNodes.id, parentId), eq(orgHierarchyNodes.organizationId, orgId),
+    )).limit(1);
+    if (!parent || (parent.nodeType !== "company" && parent.nodeType !== "project")) {
+      throw createError({ status: 404, message: "Dataset parent must be a company or project in this organization." });
+    }
+    return parent;
+  }
   const expectedType = REQUIRED_PARENT[type];
   if (!expectedType) {
     if (parentId) throw createError({ status: 400, message: "Verticals belong directly to the organization." });

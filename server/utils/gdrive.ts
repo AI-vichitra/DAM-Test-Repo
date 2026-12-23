@@ -226,6 +226,48 @@ export async function listGDriveFolder(
   }
 }
 
+/** List every Drive descendant under a shared folder, following Drive pagination. */
+export async function listGDriveTree(accessToken: string, rootFolderId: string, cap = 5000): Promise<GDriveItem[]> {
+  const queue = [normalizeGDriveFolderId(rootFolderId)];
+  const visitedFolders = new Set<string>();
+  const items: GDriveItem[] = [];
+  while (queue.length && items.length < cap) {
+    const folderId = queue.shift()!;
+    if (visitedFolders.has(folderId)) continue;
+    visitedFolders.add(folderId);
+    let pageToken: string | undefined;
+    do {
+      const page = await $fetch<{ files?: GDriveItem[]; nextPageToken?: string }>("https://www.googleapis.com/drive/v3/files", {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        query: { q: `'${folderId}' in parents and trashed = false`, fields: "nextPageToken,files(id,name,mimeType,size,modifiedTime,md5Checksum,parents,shortcutDetails(targetId,targetMimeType))", pageSize: 1000, pageToken },
+        timeout: 20000,
+      });
+      for (const item of page.files || []) {
+        items.push(item);
+        if (item.mimeType === "application/vnd.google-apps.folder" && items.length < cap) queue.push(item.id);
+      }
+      pageToken = page.nextPageToken;
+    } while (pageToken && items.length < cap);
+  }
+  return items;
+}
+
+/** Verify the candidate Drive item is the shared folder or one of its descendants. */
+export async function isGDriveDescendant(accessToken: string, candidateId: string, rootFolderId: string): Promise<boolean> {
+  const root = normalizeGDriveFolderId(rootFolderId);
+  let cursorId = normalizeGDriveFolderId(candidateId);
+  const visited = new Set<string>();
+  while (cursorId && !visited.has(cursorId) && visited.size < 200) {
+    if (cursorId === root) return true;
+    visited.add(cursorId);
+    try {
+      const item = await getGDriveItem(accessToken, cursorId);
+      cursorId = item.parents?.[0] || "";
+    } catch { return false; }
+  }
+  return false;
+}
+
 /**
  * Creates a subfolder in Google Drive.
  */
@@ -389,4 +431,24 @@ export async function ensureGDrivePath(
   }
 
   return currentParentId;
+}
+export async function renameGDriveFolder(
+  accessToken: string,
+  folderId: string,
+  folderName: string,
+): Promise<GDriveItem> {
+  try {
+    return await $fetch<GDriveItem>(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}`,
+      {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+        body: { name: folderName },
+        query: { fields: "id,name,mimeType,parents" },
+      },
+    );
+  } catch (err: any) {
+    console.error("Google Drive API rename folder failed:", err?.data || err);
+    throw createError({ status: 502, message: "Failed to rename folder in Google Drive." });
+  }
 }

@@ -54,6 +54,86 @@ const ensureTablesExist = (db: Database.Database) => {
     CREATE INDEX IF NOT EXISTS idx_org_hierarchy_org_parent ON org_hierarchy_nodes(organization_id, parent_id);
     CREATE INDEX IF NOT EXISTS idx_org_hierarchy_org_type ON org_hierarchy_nodes(organization_id, node_type);
     CREATE INDEX IF NOT EXISTS idx_org_hierarchy_folder ON org_hierarchy_nodes(folder_id);
+
+    CREATE TABLE IF NOT EXISTS hierarchy_dataset_vocabulary (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, vertical_id TEXT NOT NULL,
+      value TEXT NOT NULL, label TEXT NOT NULL, active INTEGER DEFAULT 1 NOT NULL,
+      sort_order INTEGER DEFAULT 0 NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
+      UNIQUE(organization_id, vertical_id, value)
+    );
+    CREATE INDEX IF NOT EXISTS idx_hierarchy_vocab_vertical ON hierarchy_dataset_vocabulary(organization_id, vertical_id);
+
+    CREATE TABLE IF NOT EXISTS organization_audit_logs (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, actor_user_id TEXT,
+      action TEXT NOT NULL, resource_type TEXT NOT NULL, resource_id TEXT, resource_name TEXT,
+      details TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_org_audit_org_created ON organization_audit_logs(organization_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_org_audit_actor ON organization_audit_logs(organization_id, actor_user_id);
+
+    CREATE TABLE IF NOT EXISTS asset_collections (
+      id TEXT PRIMARY KEY NOT NULL,
+      organization_id TEXT DEFAULT 'org_default' NOT NULL,
+      owner_id TEXT NOT NULL,
+      company_id TEXT,
+      name TEXT NOT NULL,
+      created_at TEXT DEFAULT (CURRENT_TIMESTAMP) NOT NULL,
+      updated_at TEXT DEFAULT (CURRENT_TIMESTAMP) NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_asset_collections_org_owner ON asset_collections(organization_id, owner_id);
+    CREATE TABLE IF NOT EXISTS collection_items (
+      id TEXT PRIMARY KEY NOT NULL,
+      collection_id TEXT NOT NULL,
+      file_id TEXT NOT NULL,
+      created_at TEXT DEFAULT (CURRENT_TIMESTAMP) NOT NULL,
+      UNIQUE(collection_id, file_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_collection_items_collection ON collection_items(collection_id);
+    CREATE TABLE IF NOT EXISTS file_versions (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, file_id TEXT NOT NULL,
+      version INTEGER NOT NULL, storage_path TEXT NOT NULL, size INTEGER NOT NULL,
+      content_type TEXT NOT NULL, created_by TEXT NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL, UNIQUE(file_id, version)
+    );
+    CREATE TABLE IF NOT EXISTS gdrive_version_notes (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, file_id TEXT NOT NULL,
+      revision_id TEXT NOT NULL, note TEXT NOT NULL, created_by TEXT NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL, UNIQUE(organization_id, file_id, revision_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_gdrive_version_notes_file ON gdrive_version_notes(organization_id, file_id);
+    CREATE INDEX IF NOT EXISTS idx_file_versions_org_file ON file_versions(organization_id, file_id);
+    CREATE TABLE IF NOT EXISTS asset_shares (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, resource_type TEXT NOT NULL,
+      resource_id TEXT NOT NULL, target_user_id TEXT NOT NULL, role TEXT DEFAULT 'view' NOT NULL,
+      created_by TEXT NOT NULL, expires_at TEXT, revoked_at TEXT,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_asset_shares_target ON asset_shares(organization_id, target_user_id);
+    CREATE INDEX IF NOT EXISTS idx_asset_shares_resource ON asset_shares(organization_id, resource_type, resource_id);
+    CREATE TABLE IF NOT EXISTS asset_share_links (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, resource_type TEXT NOT NULL,
+      resource_id TEXT NOT NULL, token TEXT NOT NULL UNIQUE, password_hash TEXT,
+      allow_download INTEGER DEFAULT 1 NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT,
+      created_by TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_asset_share_links_org_resource ON asset_share_links(organization_id, resource_type, resource_id);
+    CREATE TABLE IF NOT EXISTS client_groups (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, name TEXT NOT NULL,
+      slug TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL, UNIQUE(organization_id, slug)
+    );
+    CREATE INDEX IF NOT EXISTS idx_client_groups_org ON client_groups(organization_id);
+    CREATE TABLE IF NOT EXISTS asset_groups (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, name TEXT NOT NULL,
+      description TEXT DEFAULT '' NOT NULL, created_by TEXT NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL, UNIQUE(organization_id, name)
+    );
+    CREATE INDEX IF NOT EXISTS idx_asset_groups_org ON asset_groups(organization_id);
+    CREATE TABLE IF NOT EXISTS asset_group_members (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, group_id TEXT NOT NULL,
+      user_id TEXT NOT NULL, added_by TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
+      UNIQUE(group_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_asset_group_members_user ON asset_group_members(organization_id, user_id);
   `);
 };
 
@@ -73,11 +153,28 @@ const ensureColumnsExist = (db: Database.Database) => {
       organization_id: "TEXT DEFAULT 'org_default' NOT NULL",
       department_id: "TEXT",
       hierarchy_dataset_id: "TEXT",
+      source_file_id: "TEXT",
+      description: "TEXT DEFAULT '' NOT NULL",
+      author_id: "TEXT",
+      custodian_id: "TEXT",
       processing_status: "TEXT DEFAULT 'pending_processing' NOT NULL",
       shared_count: "INTEGER DEFAULT 0 NOT NULL",
+      version: "INTEGER DEFAULT 1 NOT NULL",
     },
     org_hierarchy_nodes: {
       gdrive_folder_id: "TEXT",
+      client_group_id: "TEXT",
+      account_owner_email: "TEXT",
+      contract_ref: "TEXT",
+      start_date: "TEXT",
+      end_date: "TEXT",
+      restricted: "INTEGER DEFAULT 0 NOT NULL",
+    },
+    asset_shares: { target_type: "TEXT DEFAULT 'user' NOT NULL" },
+    asset_share_links: { view_count: "INTEGER DEFAULT 0 NOT NULL", download_count: "INTEGER DEFAULT 0 NOT NULL" },
+    file_versions: { file_name: "TEXT", md5: "TEXT", note: "TEXT" },
+    asset_collections: {
+      company_id: "TEXT",
     },
     users: {
       organization_id: "TEXT DEFAULT 'org_default' NOT NULL",

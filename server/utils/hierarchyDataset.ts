@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { files, orgHierarchyNodes } from "~~/server/database/schema";
+import { renameItem } from "~~/server/utils/db";
 import { useDrizzle } from "~~/server/utils/drizzle";
 import { getGDriveItem } from "~~/server/utils/gdrive";
 
@@ -67,6 +68,53 @@ export async function refreshHierarchyDatasetAssignments(orgId: string) {
       inArray(files.id, ids),
     ));
   }
+}
+
+/** Rename exact hierarchy-name tokens in DAM-generated asset names under a renamed node. */
+export async function renameHierarchyGeneratedAssetNames(orgId: string, nodeId: string, oldName: string, newName: string) {
+  const db = useDrizzle();
+  const nodes = await db.select({ id: orgHierarchyNodes.id, parentId: orgHierarchyNodes.parentId, nodeType: orgHierarchyNodes.nodeType })
+    .from(orgHierarchyNodes).where(eq(orgHierarchyNodes.organizationId, orgId));
+  const descendants = new Set([nodeId]);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const node of nodes) if (node.parentId && descendants.has(node.parentId) && !descendants.has(node.id)) { descendants.add(node.id); changed = true; }
+  }
+  const datasetIds = nodes.filter((node) => node.nodeType === "dataset" && descendants.has(node.id)).map((node) => node.id);
+  if (!datasetIds.length) return { renamed: 0, skipped: 0 };
+  const entries = await db.select({ id: files.id, bucketName: files.bucketName, parentId: files.parentId, name: files.name, type: files.type, hierarchyDatasetId: files.hierarchyDatasetId })
+    .from(files).where(and(eq(files.organizationId, orgId), inArray(files.hierarchyDatasetId, datasetIds), isNull(files.deletedAt)));
+  const sourceTokens = oldName.trim().replace(/[-\s]+/g, "_").split("_").filter(Boolean);
+  const targetTokens = newName.trim().replace(/[-\s]+/g, "_").split("_").filter(Boolean);
+  if (!sourceTokens.length || !targetTokens.length) return { renamed: 0, skipped: 0 };
+  const candidates: Array<{ id: string; bucketName: string; parentId: string; name: string; nextName: string }> = [];
+  for (const file of entries) {
+    if (file.type !== "file") continue;
+    const dot = file.name.lastIndexOf(".");
+    const stem = dot > 0 ? file.name.slice(0, dot) : file.name;
+    const ext = dot > 0 ? file.name.slice(dot) : "";
+    const tokens = stem.split("_");
+    let replaced = false;
+    for (let index = 0; index <= tokens.length - sourceTokens.length; index++) {
+      if (sourceTokens.every((token, offset) => tokens[index + offset]?.toLocaleLowerCase() === token.toLocaleLowerCase())) {
+        tokens.splice(index, sourceTokens.length, ...targetTokens);
+        replaced = true;
+        break;
+      }
+    }
+    if (replaced) candidates.push({ id: file.id, bucketName: file.bucketName, parentId: file.parentId, name: file.name, nextName: `${tokens.join("_")}${ext}` });
+  }
+  const occupied = new Set(entries.filter((file) => file.type === "file").map((file) => `${file.parentId}\0${file.name.toLocaleLowerCase()}`));
+  for (const candidate of candidates) {
+    const key = `${candidate.parentId}\0${candidate.nextName.toLocaleLowerCase()}`;
+    if (occupied.has(key) && candidate.nextName.toLocaleLowerCase() !== candidate.name.toLocaleLowerCase()) {
+      throw createError({ status: 409, message: `Renaming '${oldName}' would create a file-name conflict for '${candidate.nextName}'. Resolve the conflict and retry.` });
+    }
+    occupied.delete(`${candidate.parentId}\0${candidate.name.toLocaleLowerCase()}`);
+    occupied.add(key);
+  }
+  for (const candidate of candidates) await renameItem(candidate.bucketName, candidate.id, candidate.nextName, orgId);
+  return { renamed: candidates.length, skipped: 0 };
 }
 
 /** Ensure a requested upload stays inside the folder linked to its dataset. */

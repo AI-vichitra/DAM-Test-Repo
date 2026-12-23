@@ -6,10 +6,14 @@ interface IFile {
   name: string;
   path: string;
   storagePath?: string;
+  description?: string;
+  authorId?: string | null;
+  custodianId?: string | null;
   duplicateOfId?: string;
   type: string;
   contentType: string;
   size?: number;
+  version?: number;
   dimensions?: string;
   preview?: string;
   visibility: FileVisibility;

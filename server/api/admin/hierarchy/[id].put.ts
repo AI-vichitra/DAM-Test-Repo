@@ -1,17 +1,19 @@
 import { and, eq, isNull, ne } from "drizzle-orm";
-import { files, orgHierarchyNodes } from "~~/server/database/schema";
+import { clientGroups, files, orgHierarchyNodes } from "~~/server/database/schema";
 import { requireMinRole } from "~~/server/utils/permission";
 import { HIERARCHY_TYPES, validateHierarchyParent } from "~~/server/utils/orgHierarchy";
-import { refreshHierarchyDatasetAssignments } from "~~/server/utils/hierarchyDataset";
+import { refreshHierarchyDatasetAssignments, renameHierarchyGeneratedAssetNames } from "~~/server/utils/hierarchyDataset";
 import { useDrizzle } from "~~/server/utils/drizzle";
 import { getGDriveUploadAccess } from "~~/server/utils/gdrive-access";
-import { getAuthorizedGDriveFolder } from "~~/server/utils/gdrive";
+import { getAuthorizedGDriveFolder, renameGDriveFolder } from "~~/server/utils/gdrive";
+import { renameItem } from "~~/server/utils/db";
+import { logOrganizationEvent } from "~~/server/utils/organizationAudit";
 
 export default defineEventHandler(async (event) => {
   const user = await requireMinRole(event, "admin");
   const orgId = (user as any).organizationId || "org_default";
   const id = getRouterParam(event, "id");
-  const body = await readBody<{ name?: string; parentId?: string | null; status?: string; folderId?: string | null; gdriveFolderId?: string | null; metadata?: Record<string, unknown> }>(event);
+  const body = await readBody<{ name?: string; parentId?: string | null; status?: string; folderId?: string | null; gdriveFolderId?: string | null; clientGroupId?: string | null; metadata?: Record<string, unknown> }>(event);
   const [existing] = await useDrizzle().select().from(orgHierarchyNodes).where(and(
     eq(orgHierarchyNodes.id, id!), eq(orgHierarchyNodes.organizationId, orgId),
   )).limit(1);
@@ -24,6 +26,15 @@ export default defineEventHandler(async (event) => {
     throw createError({ status: 400, message: "Status must be active or inactive." });
   }
   await validateHierarchyParent(orgId, existing.nodeType as (typeof HIERARCHY_TYPES)[number], parentId);
+  let clientGroupId = existing.clientGroupId;
+  if (body.clientGroupId !== undefined) {
+    if (existing.nodeType !== "company") throw createError({ status: 400, message: "Client groups can only be assigned to companies." });
+    clientGroupId = body.clientGroupId || null;
+    if (clientGroupId) {
+      const [group] = await useDrizzle().select({ id: clientGroups.id }).from(clientGroups).where(and(eq(clientGroups.id, clientGroupId), eq(clientGroups.organizationId, orgId))).limit(1);
+      if (!group) throw createError({ status: 404, message: "Client group not found." });
+    }
+  }
 
   let folderId = existing.folderId;
   let gdriveFolderId = existing.gdriveFolderId;
@@ -90,17 +101,37 @@ export default defineEventHandler(async (event) => {
   const duplicate = await useDrizzle().select({ id: orgHierarchyNodes.id }).from(orgHierarchyNodes).where(and(...siblingConditions)).limit(1);
   if (duplicate.length) throw createError({ status: 409, message: `A ${existing.nodeType} named '${name}' already exists at this level.` });
 
+  const generatedFileNames = name !== existing.name ? await renameHierarchyGeneratedAssetNames(orgId, existing.id, existing.name, name) : { renamed: 0, skipped: 0 };
+  if (name !== existing.name && existing.folderId) {
+    await renameItem("org", existing.folderId, name, orgId);
+  }
+  if (name !== existing.name && existing.gdriveFolderId) {
+    const driveAccess = await getGDriveUploadAccess(user);
+    await renameGDriveFolder(driveAccess.token, existing.gdriveFolderId, name);
+  }
+
   const [updated] = await useDrizzle().update(orgHierarchyNodes).set({
     name,
     parentId,
     folderId,
     gdriveFolderId,
+    clientGroupId,
     status: body.status ?? existing.status,
     metadata: body.metadata === undefined ? existing.metadata : body.metadata,
+    accountOwnerEmail: body.metadata && Object.hasOwn(body.metadata, "accountOwnerEmail") ? String(body.metadata.accountOwnerEmail || "").trim() || null : existing.accountOwnerEmail,
+    contractRef: body.metadata && Object.hasOwn(body.metadata, "contractRef") ? String(body.metadata.contractRef || "").trim() || null : existing.contractRef,
+    startDate: body.metadata && Object.hasOwn(body.metadata, "startDate") ? String(body.metadata.startDate || "").trim() || null : existing.startDate,
+    endDate: body.metadata && Object.hasOwn(body.metadata, "endDate") ? String(body.metadata.endDate || "").trim() || null : existing.endDate,
+    restricted: body.metadata && Object.hasOwn(body.metadata, "restricted") ? body.metadata.restricted === true : existing.restricted,
     updatedAt: new Date(),
   }).where(and(eq(orgHierarchyNodes.id, existing.id), eq(orgHierarchyNodes.organizationId, orgId))).returning();
   if ((body.folderId !== undefined && folderId !== existing.folderId) || (body.gdriveFolderId !== undefined && gdriveFolderId !== existing.gdriveFolderId)) {
     await refreshHierarchyDatasetAssignments(orgId);
+  }
+  if (name !== existing.name) await logOrganizationEvent({ organizationId: orgId, actorUserId: user.id, action: `${existing.nodeType}_rename`, resourceType: existing.nodeType, resourceId: existing.id, resourceName: name, details: { oldName: existing.name, generatedFileNamesRenamed: generatedFileNames.renamed } });
+  if (body.metadata !== undefined) {
+    const details = body.metadata || {};
+    await logOrganizationEvent({ organizationId: orgId, actorUserId: user.id, action: `${existing.nodeType}_metadata_update`, resourceType: existing.nodeType, resourceId: existing.id, resourceName: name, details });
   }
   return updated;
 });

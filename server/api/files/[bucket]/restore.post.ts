@@ -1,5 +1,6 @@
 import { ensureFile, restoreFiles } from "~~/server/utils/db";
 import { requireFileDepartmentAccess, verifyBucket } from "~~/server/utils/permission";
+import { logOrganizationEvent } from "~~/server/utils/organizationAudit";
 
 export default defineEventHandler(async (event) => {
   const { bucket, user } = await verifyBucket(event, "canDelete");
@@ -14,5 +15,7 @@ export default defineEventHandler(async (event) => {
     await requireFileDepartmentAccess(user, String(id));
   }
 
-  return await restoreFiles(bucket.name, ids, orgId);
+  const result = await restoreFiles(bucket.name, ids, orgId);
+  await logOrganizationEvent({ organizationId: orgId, actorUserId: user.id, action: "asset_restore", resourceType: "asset", details: { fileIds: ids } });
+  return result;
 });

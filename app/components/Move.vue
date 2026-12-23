@@ -3,6 +3,8 @@ import { ref, watch } from "vue";
 import { damModalUi } from "~/utils/damModal";
 import { useMove } from "~/composables/useMove";
 
+const route = useRoute();
+const { orgType } = useRole();
 const {
   isMoveOpen,
   moveTargetFile,
@@ -13,12 +15,32 @@ const {
 } = useMove();
 
 const selectedFolder = ref<{ id: string; name: string; path?: string } | null>(null);
+const preview = ref<{ canMove: boolean; itemCount: number; targetPath: string; warnings: string[]; conflict: unknown } | null>(null);
+const previewLoading = ref(false);
 
 watch(isMoveOpen, (open) => {
   if (!open) {
     selectedFolder.value = null;
+    preview.value = null;
   }
 });
+
+watch([selectedFolder, moveTargetFile], async ([destination, source]) => {
+  preview.value = null;
+  if (!destination || !source?.id) return;
+  previewLoading.value = true;
+  try {
+    const isGDrive = orgType.value === "gdrive" || String(route.params.bucket || "").startsWith("gdrive_");
+    preview.value = await $fetch(isGDrive ? "/api/gdrive/move-preview" : `/api/files/${encodeURIComponent(String(route.params.bucket || "org"))}/move-preview`, {
+      method: "POST",
+      body: isGDrive ? { fileId: source.id, targetFolderId: destination.id } : { fileId: source.id, parentId: destination.id },
+    });
+  } catch (error: any) {
+    moveError.value = error?.data?.message || "Could not preview this move.";
+  } finally {
+    previewLoading.value = false;
+  }
+}, { deep: true });
 
 const onSelect = (folder: { id: string; name: string; path?: string }) => {
   selectedFolder.value = folder;
@@ -74,6 +96,8 @@ const onMove = () => {
             Moving to <span class="font-bold">{{ selectedFolder.name }}</span>
           </div>
         </div>
+        <UAlert v-if="previewLoading" title="Checking move impact…" color="neutral" variant="soft" />
+        <UAlert v-else-if="preview" :title="`${preview.itemCount} item(s) affected`" :description="preview.warnings.length ? preview.warnings.join(' ') : `Destination: ${preview.targetPath}`" :color="preview.canMove ? 'warning' : 'error'" variant="soft" />
       </div>
     </template>
 
@@ -91,7 +115,7 @@ const onMove = () => {
           variant="solid"
           icon="lucide:folder-input"
           :loading="moveLoading"
-          :disabled="!selectedFolder || moveLoading"
+          :disabled="!selectedFolder || !preview?.canMove || previewLoading || moveLoading"
           @click="onMove"
         >
           Move Here

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { onMounted, ref, watch } from "vue";
 import { useDamToast as useToast } from "~/composables/useToast";
 import { formatBytes } from "~/utils/helper";
 
@@ -14,6 +14,13 @@ const editingMeta = ref(false);
 const localTags = ref<string[]>([...(props.file.tags ?? [])]);
 const newTagInput = ref("");
 const saving = ref(false);
+const localDescription = ref(String((props.file as any).description || props.file.customMetadata?.description || ""));
+const sourceFileId = ref(String((props.file as any).sourceFileId || ""));
+const versions = ref<Array<{ id: string; version: number; size: number; contentType: string; createdAt: string; current: boolean; fileName?: string; md5?: string; note?: string; remote?: boolean }>>([]);
+const versionBusy = ref(false);
+const versionFile = ref<File | null>(null);
+const versionNote = ref("");
+const shareLinks = ref<Array<{ id: string; resourceType: string; resourceId: string; token: string; expiresAt: string; viewCount?: number; downloadCount?: number }>>([]);
 
 const isRagIndexed = computed(() => {
   const meta = (props.file?.assetMetadata as Record<string, any>) || {};
@@ -25,7 +32,55 @@ const isRagIndexed = computed(() => {
 
 watch(() => props.file, (f) => {
   localTags.value = [...(f.tags ?? [])];
+  localDescription.value = String((f as any).description || f.customMetadata?.description || "");
+  void loadVersions();
 }, { deep: true });
+onMounted(() => { void loadVersions(); });
+const loadShareLinks = async () => {
+  try { shareLinks.value = await $fetch("/api/asset-share-links"); } catch { shareLinks.value = []; }
+};
+onMounted(() => { void loadShareLinks(); });
+const createFileLink = async () => {
+  const password = window.prompt("Optional share password (leave blank for no password)") || "";
+  try {
+    const result = await $fetch<{ url: string }>("/api/asset-share-links", { method: "POST", body: { resourceType: "file", resourceId: props.file.id, password: password || undefined, allowDownload: true } });
+    await navigator.clipboard.writeText(result.url); await loadShareLinks();
+    toast.add({ title: "Share link copied", color: "success" });
+  } catch (e: any) { toast.add({ title: e?.data?.message || "Could not create share link", color: "error" }); }
+};
+const revokeFileLink = async (id: string) => {
+  try { await $fetch(`/api/asset-share-links/${id}`, { method: "DELETE" }); await loadShareLinks(); toast.add({ title: "Share link revoked", color: "success" }); }
+  catch (e: any) { toast.add({ title: e?.data?.message || "Could not revoke share link", color: "error" }); }
+};
+
+const activeBucket = () => String(route.params.bucket || props.file.bucketName || "org");
+const usesDriveRevisions = computed(() => activeBucket().startsWith("gdrive"));
+const versionEndpoint = () => usesDriveRevisions.value ? `/api/gdrive/versions/${encodeURIComponent(props.file.id)}` : `/api/files/${encodeURIComponent(activeBucket())}/versions/${encodeURIComponent(props.file.id)}`;
+const loadVersions = async () => {
+  try { versions.value = await $fetch(versionEndpoint()); }
+  catch { versions.value = []; }
+};
+const uploadVersion = async () => {
+  if (!versionFile.value) return;
+  versionBusy.value = true;
+  try {
+    const form = new FormData(); form.append("file", versionFile.value); form.append("note", versionNote.value);
+    const updated = await $fetch<IFile>(versionEndpoint(), { method: "POST", body: form });
+    emit("updated", updated); versionFile.value = null; versionNote.value = ""; await loadVersions();
+    toast.add({ title: "New file version uploaded", color: "success" });
+  } catch (e: any) { toast.add({ title: e?.data?.message ?? "Could not upload version", color: "error" }); }
+  finally { versionBusy.value = false; }
+};
+const restoreVersion = async (version: typeof versions.value[number]) => {
+  if (version.current || !window.confirm(`Restore version v${version.version}? The current version will be preserved in history.`)) return;
+  versionBusy.value = true;
+  try {
+    const endpoint = usesDriveRevisions.value ? `/api/gdrive/versions/${encodeURIComponent(props.file.id)}/${encodeURIComponent(version.id)}` : `${versionEndpoint()}/${encodeURIComponent(version.id)}`;
+    const result = await $fetch<{ file: IFile }>(endpoint, { method: "POST" });
+    emit("updated", result.file); await loadVersions(); toast.add({ title: `Restored as version v${result.file.version}`, color: "success" });
+  } catch (e: any) { toast.add({ title: e?.data?.message ?? "Could not restore version", color: "error" }); }
+  finally { versionBusy.value = false; }
+};
 
 const addTag = () => {
   const tag = newTagInput.value.trim();
@@ -42,11 +97,13 @@ const removeTag = (tag: string) => {
 const saveMetadata = async () => {
   saving.value = true;
   try {
-    const activeBucket = String(route.params.bucket || props.file.bucketName || "org");
-    const updated = await $fetch<IFile>(`/api/files/${encodeURIComponent(activeBucket)}/metadata/${props.file.id}`, {
+    const updated = await $fetch<IFile>(`/api/files/${encodeURIComponent(activeBucket())}/metadata/${props.file.id}`, {
       method: "PATCH",
       body: {
         tags: localTags.value,
+        description: localDescription.value.trim(),
+        customMetadata: { ...(props.file.customMetadata || {}), description: localDescription.value.trim() },
+        sourceFileId: sourceFileId.value.trim() || null,
       },
     });
     toast.add({ title: "Tags saved successfully!", color: "success" });
@@ -135,6 +192,19 @@ const saveMetadata = async () => {
     </div>
 
     <!-- Tags Section -->
+    <div class="w-full border-t border-[var(--dam-line)] pt-4">
+      <div class="mb-2 text-xs font-bold uppercase tracking-wider">Derivative source</div>
+      <input v-model="sourceFileId" :readonly="!editingMeta" class="w-full rounded-xl border border-[var(--dam-line)] bg-[var(--dam-bg)] px-3 py-2 text-xs text-[var(--dam-ink)]" placeholder="Optional source file ID">
+      <NuxtLink v-if="sourceFileId" :to="`/${activeBucket()}/file/${encodeURIComponent(sourceFileId)}`" class="mt-1 block truncate text-[10px] text-primary-500 hover:underline">Open source asset · {{ sourceFileId }}</NuxtLink>
+    </div>
+    <!-- Tags Section -->
+    <div class="w-full mt-4 border-t border-[var(--dam-line)] pt-4">
+      <div class="grid gap-3 text-xs sm:grid-cols-2"><div><span class="font-bold uppercase tracking-wider text-[var(--dam-muted)]">Author</span><p class="mt-1">{{ (file as any).authorId || (file as any).userId || 'Unknown' }}</p></div><div><span class="font-bold uppercase tracking-wider text-[var(--dam-muted)]">Custodian</span><p class="mt-1">{{ (file as any).custodianId || (file as any).userId || 'Unknown' }}</p></div></div>
+    </div>
+    <div class="w-full mt-4 border-t border-[var(--dam-line)] pt-4">
+      <div class="mb-2 text-xs font-bold uppercase tracking-wider">Description</div>
+      <textarea v-model="localDescription" :readonly="!editingMeta" rows="3" class="w-full rounded-xl border border-[var(--dam-line)] bg-[var(--dam-bg)] px-3 py-2 text-sm text-[var(--dam-ink)]" placeholder="Add an asset description"></textarea>
+    </div>
     <div class="w-full mt-4 border-t border-[var(--dam-line)] pt-4">
       <div class="flex items-center justify-between mb-3">
         <div class="text-[var(--dam-ink)] text-xs font-bold uppercase tracking-wider">
@@ -199,5 +269,25 @@ const saveMetadata = async () => {
         </UButton>
       </div>
     </div>
+
+    <section class="w-full border-t border-[var(--dam-line)] pt-4">
+      <div class="mb-3 text-xs font-bold uppercase tracking-wider">Version history</div>
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <input type="file" class="min-w-0 flex-1 text-xs" :disabled="versionBusy" @change="versionFile = ($event.target as HTMLInputElement).files?.[0] || null">
+        <UInput v-model="versionNote" maxlength="1000" size="xs" placeholder="Optional version note" class="min-w-40 flex-1" />
+        <UButton size="xs" icon="lucide:upload" :disabled="!versionFile" :loading="versionBusy" @click="uploadVersion">Upload version</UButton>
+      </div>
+      <div v-if="versions.length" class="space-y-2">
+        <div v-for="version in versions" :key="version.id" class="flex items-center justify-between gap-3 rounded-lg border border-[var(--dam-line)] px-3 py-2 text-xs">
+          <span class="min-w-0"><strong>v{{ version.version }}</strong> · {{ version.fileName || file.name }} · {{ formatBytes(version.size) }} · {{ new Date(version.createdAt).toLocaleString() }} <span v-if="version.note" class="block">{{ version.note }}</span><span v-if="version.md5" class="block truncate text-[var(--dam-muted)]">MD5 {{ version.md5 }}</span> <strong v-if="version.current">Current</strong></span>
+          <UButton v-if="!version.current" size="xs" color="neutral" variant="outline" :disabled="versionBusy" @click="restoreVersion(version)">Restore</UButton>
+        </div>
+      </div>
+      <p v-else class="text-xs text-[var(--dam-muted)]">No archived versions yet.</p>
+    </section>
+    <section class="w-full border-t border-[var(--dam-line)] pt-4">
+      <div class="mb-3 flex items-center justify-between"><div class="text-xs font-bold uppercase tracking-wider">External share links</div><UButton size="xs" icon="lucide:link" @click="createFileLink">Create link</UButton></div>
+      <div v-for="link in shareLinks.filter((item) => item.resourceType === 'file' && item.resourceId === file.id)" :key="link.id" class="flex items-center justify-between gap-2 border-t border-[var(--dam-line)] py-2 text-xs"><a :href="`/share/${link.token}`" target="_blank" class="truncate text-primary-500">/share/{{ link.token }}</a><span class="text-[var(--dam-muted)]">Views {{ link.viewCount || 0 }} · Downloads {{ link.downloadCount || 0 }} · Exp {{ new Date(link.expiresAt).toLocaleDateString() }}</span><UButton size="xs" color="error" variant="ghost" @click="revokeFileLink(link.id)">Revoke</UButton></div>
+    </section>
   </div>
 </template>

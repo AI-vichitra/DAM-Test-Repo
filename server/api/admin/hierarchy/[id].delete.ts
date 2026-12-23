@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { orgHierarchyNodes } from "~~/server/database/schema";
 import { requireMinRole } from "~~/server/utils/permission";
 import { useDrizzle } from "~~/server/utils/drizzle";
+import { logOrganizationEvent } from "~~/server/utils/organizationAudit";
 
 export default defineEventHandler(async (event) => {
   const user = await requireMinRole(event, "admin");
@@ -18,5 +19,6 @@ export default defineEventHandler(async (event) => {
   // A hierarchy node is metadata. Deleting its mapping must never delete the
   // underlying storage folder or its files.
   await useDrizzle().delete(orgHierarchyNodes).where(and(eq(orgHierarchyNodes.id, node.id), eq(orgHierarchyNodes.organizationId, orgId)));
+  await logOrganizationEvent({ organizationId: orgId, actorUserId: user.id, action: `${node.nodeType}_delete`, resourceType: node.nodeType, resourceId: node.id, resourceName: node.name });
   return { deleted: true, id: node.id };
 });
