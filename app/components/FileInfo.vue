@@ -33,6 +33,7 @@ const isRagIndexed = computed(() => {
 watch(() => props.file, (f) => {
   localTags.value = [...(f.tags ?? [])];
   localDescription.value = String((f as any).description || f.customMetadata?.description || "");
+  sourceFileId.value = String((f as any).sourceFileId || "");
   void loadVersions();
 }, { deep: true });
 onMounted(() => { void loadVersions(); });
@@ -55,6 +56,17 @@ const revokeFileLink = async (id: string) => {
 
 const activeBucket = () => String(route.params.bucket || props.file.bucketName || "org");
 const usesDriveRevisions = computed(() => activeBucket().startsWith("gdrive"));
+
+// DAM_V2 "exported from" links: assets exported from this file.
+const exportsOfFile = ref<Array<{ id: string; name: string; type: string }>>([]);
+const loadExports = async () => {
+  exportsOfFile.value = [];
+  if (!props.file?.id || props.file.type === "folder" || usesDriveRevisions.value) return;
+  try {
+    exportsOfFile.value = await $fetch(`/api/files/${encodeURIComponent(activeBucket())}/exports/${encodeURIComponent(props.file.id)}`);
+  } catch { /* the list is optional */ }
+};
+watch(() => props.file?.id, loadExports, { immediate: true });
 const versionEndpoint = () => usesDriveRevisions.value ? `/api/gdrive/versions/${encodeURIComponent(props.file.id)}` : `/api/files/${encodeURIComponent(activeBucket())}/versions/${encodeURIComponent(props.file.id)}`;
 const loadVersions = async () => {
   try { versions.value = await $fetch(versionEndpoint()); }
@@ -196,6 +208,16 @@ const saveMetadata = async () => {
       <div class="mb-2 text-xs font-bold uppercase tracking-wider">Derivative source</div>
       <input v-model="sourceFileId" :readonly="!editingMeta" class="w-full rounded-xl border border-[var(--dam-line)] bg-[var(--dam-bg)] px-3 py-2 text-xs text-[var(--dam-ink)]" placeholder="Optional source file ID">
       <NuxtLink v-if="sourceFileId" :to="`/${activeBucket()}/file/${encodeURIComponent(sourceFileId)}`" class="mt-1 block truncate text-[10px] text-primary-500 hover:underline">Open source asset · {{ sourceFileId }}</NuxtLink>
+      <div v-if="exportsOfFile.length" class="mt-3">
+        <div class="mb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--dam-muted)]">Exported from this file ({{ exportsOfFile.length }})</div>
+        <NuxtLink
+          v-for="item in exportsOfFile"
+          :key="item.id"
+          :to="`/${activeBucket()}/file/${encodeURIComponent(item.id)}`"
+          class="block truncate text-xs text-primary-500 hover:underline"
+          :title="item.name"
+        >{{ item.name }}</NuxtLink>
+      </div>
     </div>
     <!-- Tags Section -->
     <div class="w-full mt-4 border-t border-[var(--dam-line)] pt-4">

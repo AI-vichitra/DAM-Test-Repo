@@ -2,7 +2,7 @@
 import { computed } from "vue";
 
 const props = defineProps<{ node: { id: string; nodeType: string; name: string; status: string; folderId: string | null; gdriveFolderId: string | null; clientGroupId?: string | null; accountOwnerEmail?: string | null; contractRef?: string | null; startDate?: string | null; endDate?: string | null; restricted?: boolean; metadata?: Record<string, any> | null; children: any[] }; depth: number; label: Record<string, string>; activeStorageProvider: "local" | "gdrive"; storageFolders: Array<{ id: string; path: string; bucketName: string; storageProvider: "local" | "gdrive" }>; clientGroups: Array<{ id: string; name: string }> }>();
-defineEmits<{ rename: [node: any]; delete: [node: any]; linkFolder: [node: any, selection: string]; metadata: [node: any, metadata: Record<string, any>]; clientGroup: [node: any, groupId: string | null] }>();
+defineEmits<{ rename: [node: any]; move: [node: any]; toggleStatus: [node: any]; delete: [node: any]; linkFolder: [node: any, selection: string]; metadata: [node: any, metadata: Record<string, any>]; clientGroup: [node: any, groupId: string | null] }>();
 const linkedFolder = computed(() => props.storageFolders.find((folder) => folder.id === (props.node.gdriveFolderId || props.node.folderId) && folder.storageProvider === (props.node.gdriveFolderId ? "gdrive" : "local")) || null);
 const selectedFolder = computed(() => props.node.gdriveFolderId ? `gdrive:${props.node.gdriveFolderId}` : props.node.folderId ? `local:${props.node.folderId}` : "");
 const visibleStorageFolders = computed(() => props.storageFolders.filter((folder) => folder.storageProvider === props.activeStorageProvider));
@@ -24,6 +24,8 @@ const openFolder = () => {
         <span class="ml-2 text-[10px]" :class="node.status === 'active' ? 'text-emerald-500' : 'text-amber-500'">{{ node.status }}</span>
       </span>
       <button class="rounded-md px-2 py-1 text-xs text-[var(--dam-muted)] hover:bg-[var(--dam-bg)]" @click="$emit('rename', node)">Rename</button>
+      <button v-if="node.nodeType !== 'vertical'" class="rounded-md px-2 py-1 text-xs text-[var(--dam-muted)] hover:bg-[var(--dam-bg)]" @click="$emit('move', node)">Move</button>
+      <button class="rounded-md px-2 py-1 text-xs text-[var(--dam-muted)] hover:bg-[var(--dam-bg)]" :title="node.status === 'active' ? 'Inactive items accept no new files or folders' : ''" @click="$emit('toggleStatus', node)">{{ node.status === 'active' ? 'Deactivate' : 'Activate' }}</button>
       <button class="rounded-md px-2 py-1 text-xs text-red-400 hover:bg-red-500/10" @click="$emit('delete', node)">Delete</button>
       <button v-if="linkedFolder" class="rounded-md border border-[var(--dam-line)] px-2 py-1 text-xs text-indigo-400 hover:bg-[var(--dam-bg)]" @click="openFolder">Open folder</button>
     </div>
@@ -55,6 +57,6 @@ const openFolder = () => {
         <option v-for="folder in visibleStorageFolders" :key="`${folder.storageProvider}:${folder.id}`" :value="`${folder.storageProvider}:${folder.id}`">{{ folder.path }} ({{ folder.storageProvider === 'gdrive' ? 'Google Drive' : 'local' }})</option>
       </select>
     </div>
-    <AppHierarchyNodeRow v-for="child in node.children || []" :key="child.id" :node="child" :depth="depth + 1" :label="label" :storage-folders="storageFolders" :active-storage-provider="activeStorageProvider" :client-groups="clientGroups" @rename="$emit('rename', $event)" @delete="$emit('delete', $event)" @link-folder="(childNode, folderId) => $emit('linkFolder', childNode, folderId)" @metadata="(childNode, metadata) => $emit('metadata', childNode, metadata)" @client-group="(childNode, groupId) => $emit('clientGroup', childNode, groupId)" />
+    <AppHierarchyNodeRow v-for="child in node.children || []" :key="child.id" :node="child" :depth="depth + 1" :label="label" :storage-folders="storageFolders" :active-storage-provider="activeStorageProvider" :client-groups="clientGroups" @rename="$emit('rename', $event)" @move="$emit('move', $event)" @toggle-status="$emit('toggleStatus', $event)" @delete="$emit('delete', $event)" @link-folder="(childNode, folderId) => $emit('linkFolder', childNode, folderId)" @metadata="(childNode, metadata) => $emit('metadata', childNode, metadata)" @client-group="(childNode, groupId) => $emit('clientGroup', childNode, groupId)" />
   </div>
 </template>

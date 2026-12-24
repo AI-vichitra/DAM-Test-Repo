@@ -274,6 +274,27 @@
       "when": 1798120006000,
       "tag": "0039_gdrive_version_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1798120007000,
+      "tag": "0040_dam_file_management",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1798120008000,
+      "tag": "0041_structure_deletion",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1798120009000,
+      "tag": "0042_organization_migrations",
+      "breakpoints": true
     }
   ]
 }

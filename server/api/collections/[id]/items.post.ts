@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { ulid } from "ulidx";
 import { collectionItems, files, orgHierarchyNodes } from "~~/server/database/schema";
 import { getCollectionAccess } from "~~/server/utils/collectionAccess";
@@ -18,7 +18,7 @@ export default defineEventHandler(async (event) => {
   if (!access) throw createError({ status: 404, message: "Collection not found." });
   if (access.role !== "owner" && access.role !== "edit") throw createError({ status: 403, message: "You have view-only access to this collection." });
   const matched: Array<{ id: string; hierarchyDatasetId: string | null }> = await db.select({ id: files.id, hierarchyDatasetId: files.hierarchyDatasetId }).from(files).where(and(
-    inArray(files.id, fileIds), eq(files.organizationId, organizationId), eq(files.bucketName, bucket.name), eq(files.type, "file"), isNull(files.deletedAt),
+    inArray(files.id, fileIds), eq(files.organizationId, organizationId), eq(files.bucketName, bucket.name), ne(files.type, "folder"), isNull(files.deletedAt),
   ));
   if (matched.length !== fileIds.length) throw createError({ status: 404, message: "One or more files were not found." });
   const collection = access.collection;

@@ -1,6 +1,7 @@
 import { requireFileViewAccess, verifyBucket } from "~~/server/utils/permission";
 import { getFolder, getItemById } from "~~/server/utils/db";
 import { localBlob } from "~~/server/utils/localBlob";
+import { logOrganizationEventThrottled } from "~~/server/utils/organizationAudit";
 
 export default defineEventHandler(async (event) => {
   const { bucket, user } = await verifyBucket(event, "canDownload");
@@ -38,6 +39,12 @@ export default defineEventHandler(async (event) => {
       setHeader(event, "Expires", "0");
 
       //   setHeader(event, "Content-Security-Policy", "default-src 'none';");
+      if (item.type !== "folder") {
+        await logOrganizationEventThrottled({
+          organizationId: (user as any).organizationId || "org_default", actorUserId: user.id,
+          action: isInline ? "asset_preview" : "asset_download", resourceType: "file", resourceId: item.id, resourceName: item.name,
+        });
+      }
       return localBlob().serve(event, item.storagePath || item.path);
     }
   } else {

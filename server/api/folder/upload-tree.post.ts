@@ -7,6 +7,7 @@ import { requireValidFolderPaths } from "~~/server/utils/folderNomenclature";
 import { getAuthorizedGDriveFolder, ensureGDrivePath } from "~~/server/utils/gdrive";
 import { getGDriveUploadAccess } from "~~/server/utils/gdrive-access";
 import { getFileDepartmentId, requireFileDepartmentAccess, requireFilePermission } from "~~/server/utils/permission";
+import { isStructureEnforced, requireStructuredDestination } from "~~/server/utils/hierarchyWorkspace";
 
 export default defineEventHandler(async (event) => {
   const user = await requireFilePermission(event, "canUpload");
@@ -124,6 +125,7 @@ export default defineEventHandler(async (event) => {
   }
   const bucket = String(body.bucket || "org");
   await requireFileDepartmentAccess(user, destinationFolderId);
+  await requireStructuredDestination(user, organizationId, destinationFolderId, "upload");
   let parentPath = bucket;
   if (destinationFolderId !== "root") {
     const parent = await getFolder(destinationFolderId, organizationId);

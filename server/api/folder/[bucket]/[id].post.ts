@@ -6,6 +6,11 @@ import { validTextFiles } from "~~/shared/utils/constants";
 import { cleanPath } from "~~/shared/utils/helper";
 import { localBlob } from "~~/server/utils/localBlob";
 import { evaluateUploadGovernance } from "~~/shared/utils/file-nomenclature";
+import { logOrganizationEvent } from "~~/server/utils/organizationAudit";
+import { requireStructuredDestination } from "~~/server/utils/hierarchyWorkspace";
+import { useDrizzle } from "~~/server/utils/drizzle";
+import { files as filesTable } from "~~/server/database/schema";
+import { and, eq } from "drizzle-orm";
 
 export default defineEventHandler(async (event) => {
   const { user } = await verifyBucket(event);
@@ -20,6 +25,9 @@ export default defineEventHandler(async (event) => {
     throw createError({ status: 403, message: "Insufficient permissions." });
   }
   await requireFileDepartmentAccess(user, params.id);
+  // DAM structure: verticals, companies, projects and datasets are created in
+  // Structure; anything else goes inside a dataset folder.
+  const structuredDatasetId = await requireStructuredDestination(user, orgId, params.id, type === "file" ? "upload" : "folder");
   if (!name) {
     throw createError({
       message: `${type} name is required`,
@@ -109,6 +117,13 @@ export default defineEventHandler(async (event) => {
       ? (await getFileDepartmentId(params.id, orgId) || (user as any).departmentId || null)
       : ((user as any).departmentId || null);
     await requireValidFolderName({ user, folderName: name, departmentId });
-    return await ensurePath(params.bucket, fullPath, userId);
+    const created = await ensurePath(params.bucket, fullPath, userId);
+    if (structuredDatasetId && (created as any)?.id) {
+      await useDrizzle().update(filesTable).set({ hierarchyDatasetId: structuredDatasetId }).where(and(
+        eq(filesTable.id, (created as any).id), eq(filesTable.organizationId, orgId),
+      ));
+    }
+    await logOrganizationEvent({ organizationId: orgId, actorUserId: userId, action: "folder_create", resourceType: "folder", resourceId: (created as any)?.id, resourceName: name, details: { path: fullPath } });
+    return created;
   }
 });

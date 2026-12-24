@@ -104,7 +104,7 @@ export async function renameHierarchyGeneratedAssetNames(orgId: string, nodeId: 
     }
     if (replaced) candidates.push({ id: file.id, bucketName: file.bucketName, parentId: file.parentId, name: file.name, nextName: `${tokens.join("_")}${ext}` });
   }
-  const occupied = new Set(entries.filter((file) => file.type === "file").map((file) => `${file.parentId}\0${file.name.toLocaleLowerCase()}`));
+  const occupied = new Set(entries.filter((file) => file.type !== "folder").map((file) => `${file.parentId}\0${file.name.toLocaleLowerCase()}`));
   for (const candidate of candidates) {
     const key = `${candidate.parentId}\0${candidate.nextName.toLocaleLowerCase()}`;
     if (occupied.has(key) && candidate.nextName.toLocaleLowerCase() !== candidate.name.toLocaleLowerCase()) {

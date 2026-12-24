@@ -1,4 +1,4 @@
-import { and, eq, isNull, inArray } from "drizzle-orm";
+import { and, eq, isNull, inArray, ne } from "drizzle-orm";
 import { files, orgHierarchyNodes } from "~~/server/database/schema";
 import { requireFileDepartmentAccess, verifyBucket } from "~~/server/utils/permission";
 import { useDrizzle } from "~~/server/utils/drizzle";
@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
     datasetIds = nodes.filter((node) => node.nodeType === "dataset" && descendants.has(node.id)).map((node) => node.id);
   }
   const conditions = [
-    eq(files.organizationId, (user as any).organizationId || "org_default"), eq(files.bucketName, bucket.name), eq(files.type, "file"), isNull(files.deletedAt),
+    eq(files.organizationId, (user as any).organizationId || "org_default"), eq(files.bucketName, bucket.name), ne(files.type, "folder"), isNull(files.deletedAt),
   ];
   if (datasetIds) conditions.push(datasetIds.length ? inArray(files.hierarchyDatasetId, datasetIds) : eq(files.id, ""));
   const rows: Array<{ id: string; name: string; path: string }> = await useDrizzle().select({ id: files.id, name: files.name, path: files.path }).from(files).where(and(...conditions)).limit(1000);

@@ -665,3 +665,36 @@ export async function sendOrgInviteEmail(options: OrgInviteEmailOptions): Promis
   const res = await sendOrgInviteEmailDetailed(options);
   return res.sent;
 }
+
+export type SystemEmailResult = { sent: boolean; configured: boolean; error?: string };
+
+/**
+ * Sends a plain system email (security codes, confirmations) with the same
+ * SMTP settings as invitations. Returns configured:false when SMTP is not set.
+ */
+export async function sendSystemEmail(options: { to: string; subject: string; text: string; html?: string; organizationName?: string }): Promise<SystemEmailResult> {
+  const smtpHost = (process.env.SMTP_HOST || "smtp.gmail.com").trim();
+  const smtpPort = Number(process.env.SMTP_PORT || 465);
+  const smtpSecure = process.env.SMTP_SECURE !== "false";
+  const smtpUser = (process.env.SMTP_USER || process.env.SMTP_EMAIL || "").trim();
+  const smtpPass = (process.env.SMTP_PASS || process.env.SMTP_PASSWORD || "").replace(/\s+/g, "").trim();
+  if (!smtpUser || !smtpPass) return { sent: false, configured: false, error: "SMTP is not configured." };
+  const smtpConfig: SmtpConfig = { host: smtpHost, port: smtpPort, secure: smtpSecure, user: smtpUser, pass: smtpPass };
+  const from = process.env.SMTP_FROM || `"DAM Portal${options.organizationName ? ` — ${options.organizationName}` : ""}" <${smtpUser}>`;
+  const mail = { from, to: options.to, subject: options.subject, text: options.text, html: options.html };
+  try {
+    await getMailTransporter(smtpConfig).sendMail(mail);
+    return { sent: true, configured: true };
+  } catch (err: any) {
+    try {
+      const rawSent = await sendRawSmtpEmail(smtpConfig, mail as any);
+      return rawSent ? { sent: true, configured: true } : { sent: false, configured: true, error: err?.message || "SMTP delivery failed." };
+    } catch (e: any) {
+      return { sent: false, configured: true, error: e?.message || err?.message || "SMTP delivery failed." };
+    }
+  }
+}
+
+export function escapeEmailText(value: string) {
+  return escapeMailHtml(value);
+}

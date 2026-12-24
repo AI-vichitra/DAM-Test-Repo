@@ -11,9 +11,11 @@ import {
   isNull,
   isNotNull,
   like,
+  gte,
+  lte,
 } from "drizzle-orm";
 import { ulid } from "ulidx";
-import { users, files, buckets, favorites, shared, nomenclatures, folderRequests, organizations, orgDepartments, orgPermissions, gdriveFolders, orgGDriveRules, userPermissionOverrides, userDepartmentAccess, deptInvites, userOrganizations, fileVersions, assetShares, assetShareLinks, collectionItems } from "../database/schema";
+import { users, files, buckets, favorites, shared, nomenclatures, folderRequests, organizations, orgDepartments, orgPermissions, gdriveFolders, orgGDriveRules, userPermissionOverrides, userDepartmentAccess, deptInvites, userOrganizations, fileVersions, assetShares, assetShareLinks, collectionItems, orgHierarchyNodes, organizationAuditLogs } from "../database/schema";
 import { useDrizzle } from "./drizzle";
 import { copyBlob, moveBlob } from "./blob";
 import { enqueueIngestionJob } from "./ingestionQueue";
@@ -27,7 +29,7 @@ const perPage = 100;
 
 const getStoragePath = (item: { path: string; storagePath?: string | null }) => item.storagePath || item.path;
 
-const hasOtherStorageReference = async (storagePath: string, excludedId: string) => {
+export const hasOtherStorageReference = async (storagePath: string, excludedId: string) => {
   const [reference] = await useDrizzle()
     .select({ id: files.id })
     .from(files)
@@ -64,6 +66,10 @@ export const fileColumns = {
   assetMetadata: files.assetMetadata,
   tags: files.tags,
   customMetadata: files.customMetadata,
+  description: files.description,
+  sourceFileId: files.sourceFileId,
+  authorId: files.authorId,
+  custodianId: files.custodianId,
   createdAt: files.createdAt,
   updatedAt: files.updatedAt,
   deletedAt: files.deletedAt,
@@ -776,6 +782,8 @@ export const insertUpdateFile = async (
     departmentId: resolvedDepartmentId,
     hierarchyDatasetId,
     description: data.description || "",
+    ...(Array.isArray(data.tags) && data.tags.length ? { tags: data.tags } : {}),
+    sourceFileId: data.sourceFileId || null,
     authorId: data.authorId || data.userId,
     custodianId: data.custodianId || data.userId,
     processingStatus,
@@ -868,6 +876,17 @@ export const isParentPublic = async (
   return false;
 };
 
+export type SearchFilters = {
+  /** Restrict to files below these folder paths (hierarchy scope). An empty list matches nothing. */
+  pathPrefixes?: string[];
+  type?: string;
+  tags?: string[];
+  dateFrom?: Date;
+  dateTo?: Date;
+  /** Folders are included unless this is false or a file type is chosen. */
+  includeFolders?: boolean;
+};
+
 export const searchFiles = async (
   bucketName: string,
   query: string | string[],
@@ -876,9 +895,20 @@ export const searchFiles = async (
   userRole?: string,
   accessibleDepartmentIds?: string[],
   datasetId?: string | null,
+  extra: SearchFilters = {},
 ) => {
   const effectiveOrgId = orgId || "org_default";
   const filters: any[] = [];
+  // Hierarchy scope: files under any of the given folder paths.
+  if (extra.pathPrefixes) {
+    if (!extra.pathPrefixes.length) return [];
+    filters.push(or(...extra.pathPrefixes.map((prefix) => like(files.path, `${prefix}/%`))));
+  }
+  if (extra.type) filters.push(eq(files.type, extra.type));
+  else if (extra.includeFolders === false) filters.push(ne(files.type, "folder"));
+  for (const tag of extra.tags || []) filters.push(like(sql`LOWER(COALESCE(${files.tags}, ''))`, `%"${tag.toLowerCase()}"%`));
+  if (extra.dateFrom) filters.push(gte(files.createdAt, extra.dateFrom));
+  if (extra.dateTo) filters.push(lte(files.createdAt, extra.dateTo));
 
   let dataQuery = useDrizzle()
     .select({
@@ -902,6 +932,9 @@ export const searchFiles = async (
       description: files.description,
       authorId: files.authorId,
       custodianId: files.custodianId,
+      hierarchyDatasetId: files.hierarchyDatasetId,
+      updatedAt: files.updatedAt,
+      version: files.version,
     })
     .from(files)
     .$dynamic();
@@ -1279,8 +1312,11 @@ export const getRecent = async (event: any, userId: string) => {
 
   // Time window: only uploads and activity from the previous 12 hours
   const twelveHoursAgoSec = Math.floor(Date.now() / 1000) - 12 * 3600;
+  // Timestamps are stored as ISO text; comparing them with a number is always
+  // true in SQLite, so compare against an ISO string.
+  const recentSinceIso = new Date(twelveHoursAgoSec * 1000).toISOString();
   filters.push(
-    sql`(${files.updatedAt} >= ${twelveHoursAgoSec} OR ${files.createdAt} >= ${twelveHoursAgoSec})`
+    sql`(${files.updatedAt} >= ${recentSinceIso} OR ${files.createdAt} >= ${recentSinceIso})`
   );
 
   // Exclude internal RAG parsed files
@@ -1337,9 +1373,21 @@ export const getRecent = async (event: any, userId: string) => {
     if (f.parentId) folderParentMap.set(f.id, f.parentId);
   }
 
+  // Hierarchy folders (vertical/company/project/dataset) are structure, not
+  // uploads: never list them in Recent and never collapse files into them.
+  const hierarchyFolderRows = await useDrizzle()
+    .select({ folderId: orgHierarchyNodes.folderId })
+    .from(orgHierarchyNodes)
+    .where(eq(orgHierarchyNodes.organizationId, orgId));
+  const hierarchyFolderIds = new Set(
+    hierarchyFolderRows.map((row: { folderId: string | null }) => row.folderId).filter(Boolean) as string[]
+  );
+
   // Collect all folder IDs that are present in the candidate recent set
   const recentFolderIds = new Set(
-    rawRecent.filter((item) => item.type === "folder").map((item) => item.id)
+    rawRecent
+      .filter((item) => item.type === "folder" && !hierarchyFolderIds.has(item.id))
+      .map((item) => item.id)
   );
 
   const isDescendantOfAnyRecentFolder = (item: any): boolean => {
@@ -1366,12 +1414,58 @@ export const getRecent = async (event: any, userId: string) => {
       return false;
     }
 
+    if (item.type === "folder" && hierarchyFolderIds.has(item.id)) {
+      return false;
+    }
+
     if (isDescendantOfAnyRecentFolder(item)) {
       return false;
     }
 
     return true;
   });
+
+  // Also include files this user previewed or downloaded in the same window
+  // (DAM_V2 "recently viewed"), most recent activity first.
+  const windowStart = new Date(twelveHoursAgoSec * 1000);
+  const viewEvents = await useDrizzle()
+    .select({ resourceId: organizationAuditLogs.resourceId, createdAt: organizationAuditLogs.createdAt })
+    .from(organizationAuditLogs)
+    .where(and(
+      eq(organizationAuditLogs.organizationId, orgId),
+      eq(organizationAuditLogs.actorUserId, userId),
+      inArray(organizationAuditLogs.action, ["asset_preview", "asset_download"]),
+      gte(organizationAuditLogs.createdAt, windowStart),
+    ))
+    .orderBy(desc(organizationAuditLogs.createdAt))
+    .limit(200);
+  const lastViewed = new Map<string, number>();
+  for (const viewEvent of viewEvents) {
+    if (viewEvent.resourceId && !lastViewed.has(viewEvent.resourceId)) {
+      lastViewed.set(viewEvent.resourceId, new Date(viewEvent.createdAt as any).getTime());
+    }
+  }
+  const presentIds = new Set(topLevelRecent.map((item) => item.id));
+  const viewedIds = [...lastViewed.keys()].filter((id) => !presentIds.has(id));
+  if (viewedIds.length) {
+    const viewedRows = await useDrizzle()
+      .select({ ...fileColumns, isFavorite: favorites.createdAt })
+      .from(files)
+      .leftJoin(favorites, and(eq(files.id, favorites.fileId), eq(favorites.userId, userId)))
+      .where(and(
+        inArray(files.id, viewedIds),
+        eq(files.organizationId, orgId),
+        isNull(files.deletedAt),
+        ne(files.type, "folder"),
+        bucketName ? eq(files.bucketName, bucketName) : undefined,
+      ));
+    topLevelRecent.push(...viewedRows);
+  }
+  const activityAt = (item: any) => Math.max(
+    lastViewed.get(item.id) || 0,
+    new Date(item.updatedAt || 0).getTime() || 0,
+  );
+  topLevelRecent.sort((a: any, b: any) => activityAt(b) - activityAt(a));
 
   // Apply pagination
   const page = Math.max(1, Number(queryString.page) || 1);
@@ -1704,10 +1798,16 @@ export const getFilesRecursive = async (
   return allIds;
 };
 
-export const deleteFiles = async (bucketName: string, items: string[], orgId?: string) => {
-  const allIds = await getFilesRecursive(bucketName, items, orgId);
+/**
+ * Moves items (and, unless `exact`, everything inside folders) to Trash, and
+ * permanently deletes the ones already in Trash. `trashOnly` never purges:
+ * used by structure deletion, which must be restorable. `trashedIds` lists
+ * the items moved to Trash by this call.
+ */
+export const deleteFiles = async (bucketName: string, items: string[], orgId?: string, options: { exact?: boolean; trashOnly?: boolean } = {}) => {
+  const allIds = options.exact ? [...new Set(items)] : await getFilesRecursive(bucketName, items, orgId);
   if (!allIds.length) {
-    return { success: true, deleted: 0 };
+    return { success: true, deleted: 0, trashedIds: [] as string[] };
   }
 
   const alreadyConds: any[] = [
@@ -1716,7 +1816,7 @@ export const deleteFiles = async (bucketName: string, items: string[], orgId?: s
     isNotNull(files.deletedAt),
   ];
   if (orgId) alreadyConds.push(eq(files.organizationId, orgId));
-  const alreadyTrashed = await useDrizzle()
+  const alreadyTrashed = options.trashOnly ? [] : await useDrizzle()
     .select()
     .from(files)
     .where(and(...alreadyConds));
@@ -1829,11 +1929,12 @@ export const deleteFiles = async (bucketName: string, items: string[], orgId?: s
       .where(inArray(files.id, alreadyTrashedIds));
   }
 
-  return { success: true, deleted: allIds.length };
+  return { success: true, deleted: allIds.length, trashedIds: notTrashed.map((item) => item.id) };
 };
 
-export const restoreFiles = async (bucketName: string, items: string[], orgId?: string) => {
-  const allIds = await getFilesRecursive(bucketName, items, orgId);
+/** Restores items from Trash; with `exact`, only the listed ids (no recursion). */
+export const restoreFiles = async (bucketName: string, items: string[], orgId?: string, options: { exact?: boolean } = {}) => {
+  const allIds = options.exact ? [...new Set(items)] : await getFilesRecursive(bucketName, items, orgId);
   if (!allIds.length) {
     return { success: true, restored: 0 };
   }
@@ -2190,7 +2291,8 @@ export const getFolderRequestById = async (id: string) => {
   return result[0] ?? null;
 };
 
-export const moveItem = async (bucketName: string, itemId: string, targetParentId: string, orgId?: string) => {
+/** Moves an item; `newName` renames a file as part of the same move. */
+export const moveItem = async (bucketName: string, itemId: string, targetParentId: string, orgId?: string, options: { newName?: string } = {}) => {
   const item = (await getItemById(itemId, orgId)) || (await getFolder(itemId, orgId));
   if (!item || item.bucketName !== bucketName || (orgId && item.organizationId !== orgId)) {
     throw createError({ status: 404, message: "Item not found." });
@@ -2209,7 +2311,8 @@ export const moveItem = async (bucketName: string, itemId: string, targetParentI
     parentPath = parentFolder.path;
   }
 
-  const newPath = cleanPath(`${parentPath}/${item.name}`);
+  const finalName = item.type !== "folder" && options.newName ? options.newName : item.name;
+  const newPath = cleanPath(`${parentPath}/${finalName}`);
 
   if (item.type !== "folder") {
     // It's a file - simple move
@@ -2221,6 +2324,7 @@ export const moveItem = async (bucketName: string, itemId: string, targetParentI
     await useDrizzle()
       .update(files)
       .set({
+        name: finalName,
         parentId: targetParentId,
         hierarchyDatasetId: await resolveDatasetIdForFolder(orgId || item.organizationId, targetParentId),
         path: newPath,

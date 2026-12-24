@@ -32,7 +32,7 @@ const add = async () => {
   try {
     const created = await $fetch<DatasetValue>("/api/admin/dataset-vocabulary", { method: "POST", body: { verticalId: verticalId.value, value: value.value.trim(), label: label.value.trim() || value.value.trim() } });
     value.value = ""; label.value = ""; await load();
-    toast.add({ title: `Dataset value added; ${created.foldersCreated || 0} folders created`, color: "success" });
+    toast.add({ title: `“${created.label}” added`, description: `Created in ${created.foldersCreated || 0} project${created.foldersCreated === 1 ? "" : "s"}. Companies see it as a suggestion.`, color: "success" });
   } catch (error: any) { toast.add({ title: error?.data?.message || "Could not add dataset value", color: "error" }); }
   finally { saving.value = false; }
 };
@@ -41,14 +41,14 @@ const setActive = async (row: DatasetValue) => {
     const result = await $fetch<DatasetValue>(`/api/admin/dataset-vocabulary/${row.id}`, { method: "PATCH", body: { active: !row.active } });
     await load();
     if (row.active) toast.add({ title: "Value deactivated; existing folders were kept", color: "success" });
-    else toast.add({ title: `Value activated; ${result.foldersCreated || 0} folders created`, color: "success" });
+    else toast.add({ title: `“${result.label}” turned on`, description: `Created in ${result.foldersCreated || 0} project${result.foldersCreated === 1 ? "" : "s"} that did not have it.`, color: "success" });
   } catch (error: any) { toast.add({ title: error?.data?.message || "Could not update dataset value", color: "error" }); }
 };
 onMounted(load);
 </script>
 
 <template>
-  <AppMain title="Dataset vocabulary" description="Control the standard dataset folders created under new and existing companies and projects." icon="lucide:tags">
+  <AppMain title="Dataset vocabulary" description="Standard data sets: created automatically in every project, and offered as one-click suggestions in companies." icon="lucide:tags">
     <div class="mb-4 flex flex-wrap gap-3">
       <USelect v-model="verticalId" :items="verticals.map((item) => ({ label: item.name, value: item.id }))" value-key="value" placeholder="Choose vertical" class="min-w-52" />
     </div>

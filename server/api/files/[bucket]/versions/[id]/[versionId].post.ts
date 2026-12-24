@@ -1,10 +1,8 @@
 import { and, eq } from "drizzle-orm";
-import { ulid } from "ulidx";
 import { fileVersions, files } from "~~/server/database/schema";
 import { useDrizzle } from "~~/server/utils/drizzle";
 import { requireFileDepartmentAccess, verifyBucket } from "~~/server/utils/permission";
-import { copyBlob } from "~~/server/utils/blob";
-import { localBlob } from "~~/server/utils/localBlob";
+import { restoreFileVersion } from "~~/server/utils/fileVersions";
 import { logOrganizationEvent } from "~~/server/utils/organizationAudit";
 
 export default defineEventHandler(async (event) => {
@@ -17,14 +15,9 @@ export default defineEventHandler(async (event) => {
   const [file] = await db.select().from(files).where(and(eq(files.id, fileId), eq(files.bucketName, bucket.name), eq(files.organizationId, organizationId))).limit(1);
   const [version] = await db.select().from(fileVersions).where(and(eq(fileVersions.id, versionId), eq(fileVersions.fileId, fileId), eq(fileVersions.organizationId, organizationId))).limit(1);
   if (!file || !version || file.deletedAt) throw createError({ status: 404, message: "File version not found." });
-  const currentPath = file.storagePath || file.path;
-  if (!await localBlob().head(currentPath)) throw createError({ status: 409, message: "Version restore is available only for files in Root local storage." });
-  const archivedPath = `.versions/${organizationId}/${file.id}/v${file.version || 1}-${ulid()}`;
-  await copyBlob(currentPath, archivedPath);
-  await db.insert(fileVersions).values({ id: ulid(), organizationId, fileId, version: file.version || 1, storagePath: archivedPath, size: file.size, contentType: file.contentType, fileName: file.name, md5: file.md5, createdBy: user.id, createdAt: new Date() });
-  await copyBlob(version.storagePath, currentPath);
-  const nextVersion = (file.version || 1) + 1;
-  const [updated] = await db.update(files).set({ size: version.size, contentType: version.contentType, md5: version.md5, version: nextVersion, updatedAt: new Date() }).where(and(eq(files.id, fileId), eq(files.organizationId, organizationId))).returning();
+  const restored = await restoreFileVersion({ file, version, organizationId, actorId: user.id });
+  const nextVersion = restored.version;
+  const updated = restored.file;
   await logOrganizationEvent({ organizationId, actorUserId: user.id, action: "asset_version_restore", resourceType: "file", resourceId: fileId, resourceName: file.name, details: { restoredVersion: version.version, resultingVersion: nextVersion } });
   return { file: updated, version: nextVersion };
 });

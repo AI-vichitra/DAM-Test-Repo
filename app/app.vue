@@ -5,6 +5,8 @@
     </NuxtLayout>
     <FilePreview />
     <Move />
+    <MoveConfirm />
+    <MoveUndoBar />
     <UploadProgressBar />
   </UApp>
 </template>

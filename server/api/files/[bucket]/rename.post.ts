@@ -1,6 +1,8 @@
 import { ensureFile, renameItem } from "~~/server/utils/db";
 import { requireFileDepartmentAccess, verifyBucket } from "~~/server/utils/permission";
 import { logOrganizationEvent } from "~~/server/utils/organizationAudit";
+import { assertNotStructureFolders } from "~~/server/utils/hierarchyWorkspace";
+import { checkHierarchyFileName, nomenclatureWarningError } from "~~/server/utils/hierarchyNaming";
 
 const isValidItemName = (value: string) => {
   return (
@@ -33,6 +35,12 @@ export default defineEventHandler(async (event) => {
   const orgId = (user as any).organizationId || "org_default";
   const file = await ensureFile(bucket.name, body.file.id, orgId);
   await requireFileDepartmentAccess(user, file.id);
+  await assertNotStructureFolders(user, orgId, [file.id], "rename");
+  // Files inside a data set with an enforced rule keep following it.
+  if (file.type !== "folder") {
+    const naming = await checkHierarchyFileName(orgId, file.parentId, name, (file as any).hierarchyDatasetId);
+    if (naming.applies && !naming.valid) throw nomenclatureWarningError(name, naming);
+  }
 
   await renameItem(bucket.name, body.file.id, name, orgId);
   const renamedFile = await ensureFile(bucket.name, body.file.id, orgId);

@@ -1,3 +1,4 @@
+import { logOrganizationEventThrottled } from "~~/server/utils/organizationAudit";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { assetCollections, assetShareLinks, collectionItems, files, gdriveFolders } from "~~/server/database/schema";
@@ -26,6 +27,7 @@ export default defineEventHandler(async (event) => {
   if (!link || link.revokedAt || link.expiresAt <= new Date()) throw createError({ status: 404, message: "This share link is unavailable or expired." });
   if (!verifyPassword(link.passwordHash, String(getQuery(event).password || ""))) throw createError({ status: 401, message: "A valid share password is required." });
   await useDrizzle().update(assetShareLinks).set({ viewCount: sql`${assetShareLinks.viewCount} + 1` }).where(eq(assetShareLinks.id, link.id));
+  await logOrganizationEventThrottled({ organizationId: link.organizationId, actorUserId: null, action: "external_preview", resourceType: link.resourceType, resourceId: link.resourceId, details: { shareLinkId: link.id } }, 60 * 1000);
   if (link.resourceType === "file") {
     const [file] = await useDrizzle().select({ id: files.id, name: files.name, size: files.size, contentType: files.contentType }).from(files).where(and(eq(files.id, link.resourceId), eq(files.organizationId, link.organizationId), isNull(files.deletedAt))).limit(1);
     if (!file) throw createError({ status: 404, message: "Shared file is unavailable." });

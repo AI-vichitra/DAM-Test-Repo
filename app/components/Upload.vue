@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useFolder } from "~/composables/useFolder";
-import { uploadFileToLocalStorage } from "~/composables/useLocalUpload";
+import { discardHeldUpload, uploadFileToLocalStorage, UploadDecisionRequired } from "~/composables/useLocalUpload";
+import { useWorkspacePlacement } from "~/composables/useWorkspacePlacement";
+import { useUploadDecision } from "~/composables/useUploadDecision";
 import { useRole } from "~/composables/useRole";
 import { useDamToast as useToast } from "~/composables/useToast";
 import { resolveDriveRouteFolderId, resolveUploadStorageTarget } from "~~/shared/utils/drive-storage";
@@ -21,6 +23,9 @@ const props = withDefaults(defineProps<{
 });
 
 const route = useRoute();
+const { ask: askUploadDecision } = useUploadDecision();
+// Choices the user applied to "all remaining files" in the current upload batch.
+const batchDecisions = ref<Partial<Record<"naming_conflict" | "duplicate_warning" | "nomenclature_warning", "new_version" | "keep_both" | "upload_anyway" | "use_suggested" | "skip">>>({});
 const toast = useToast();
 const { folder } = useFolder();
 const { orgType } = useRole();
@@ -62,12 +67,22 @@ const routeDepartmentDestination = computed(() => (uploadDestinations.value || [
     && Boolean(destination.folderId)
     && localRouteFolderIds.value.includes(destination.folderId!),
 ) || null);
-const localParentId = computed(() => resolveLocalUploadParentId({
+// ── Structure destination ──
+// Set by the structure upload dialog (any level of All assets); shared so the
+// controller-only instance uses it too. Applies to the next batch only.
+const hierarchyTarget = useState<{ datasetId: string; folderId: string; label: string } | null>("upload-hierarchy-target", () => null);
+const uploadMeta = useState<{ description: string; tags: string; sourceFileId: string } | null>("upload-structure-meta", () => null);
+const clearHierarchyTarget = () => { hierarchyTarget.value = null; };
+watch(() => route.fullPath, () => { if (hierarchyTarget.value) clearHierarchyTarget(); uploadMeta.value = null; });
+const { placement: structurePlacement, canAddHere: structureAllowsHere } = useWorkspacePlacement();
+
+const localParentId = computed(() => hierarchyTarget.value?.folderId || resolveLocalParentFromRoute());
+const resolveLocalParentFromRoute = () => resolveLocalUploadParentId({
   selectedDestinationId: selectedDestinationId.value,
   selectedDepartmentFolderId: selectedDestination.value?.folderId,
   routeFolderId: folder.value?.id,
   routeBreadcrumbIds: localRouteFolderIds.value,
-}));
+});
 
 const mergeFolderOptions = (incoming: ActiveUploadFolder[]) => {
   const byId = new Map(folderOptions.value.map(destination => [destination.id, destination]));
@@ -189,6 +204,16 @@ const processSelection = async (selection: DirectoryUploadSelection) => {
     return;
   }
 
+  // DAM structure: files go inside a dataset (the open one, or one picked below).
+  if (!canUseGDrive.value && !hierarchyTarget.value && !structureAllowsHere.value) {
+    toast.add({
+      title: "Choose a dataset first",
+      description: structurePlacement.value?.message || "Open a dataset folder, or use Upload files to pick one.",
+      color: "error",
+    });
+    return;
+  }
+
   if (canUseGDrive.value && storageTarget.value === "gdrive" && !selectedFolderId.value) {
     toast.add({
       title: "Choose an upload folder",
@@ -285,12 +310,13 @@ const processSelection = async (selection: DirectoryUploadSelection) => {
     const failedFiles: { name: string; error: string }[] = [];
     const abortSignal = uploadProgressTracker.getAbortSignal();
 
-    for (const file of filesList) {
+    batchDecisions.value = {};
+    for (const [fileIndex, file] of filesList.entries()) {
       if (uploadProgressTracker.isCancelled.value || abortSignal?.aborted) {
         break;
       }
       try {
-        const res = await uploadFile(file);
+        const res = await uploadFile(file, filesList.length - fileIndex - 1);
         results.push(res);
       } catch (fileErr: any) {
         if (
@@ -333,15 +359,20 @@ const processSelection = async (selection: DirectoryUploadSelection) => {
       const outcomes = results.flatMap((result) => result?.files || (result?.storage ? [result.storage] : []));
       const renamed = outcomes.filter((outcome) => outcome?.renamed);
       const duplicates = outcomes.filter((outcome) => outcome?.duplicate);
+      const newVersions = outcomes.filter((outcome) => outcome?.newVersion);
+      const skipped = outcomes.filter((outcome) => outcome?.skipped);
+      const savedCount = results.length - skipped.length;
       const organizationNotes = [
-        renamed.length ? `${renamed.length} name collision(s) were numbered automatically.` : "",
+        renamed.length ? `${renamed.length} kept as numbered copies.` : "",
+        newVersions.length ? `${newVersions.length} saved as new version(s).` : "",
         duplicates.length ? `${duplicates.length} byte-identical file(s) reuse existing content.` : "",
+        skipped.length ? `${skipped.length} skipped.` : "",
       ].filter(Boolean).join(" ");
 
       if (failedFiles.length === 0) {
         toast.add({
           title: "Upload Complete",
-          description: `Successfully uploaded ${results.length} file(s). ${organizationNotes}${verifiedLocation}`.trim(),
+          description: `Saved ${savedCount} file(s). ${organizationNotes}${verifiedLocation}`.trim(),
           color: "green",
         });
       } else {
@@ -364,7 +395,12 @@ const processSelection = async (selection: DirectoryUploadSelection) => {
         emit("success");
       }, 300);
       const responseDestination = results.find((result) => result?.destination)?.destination;
-      if (responseDestination?.route && selectedFolderId.value !== "root") {
+      uploadMeta.value = null;
+      if (hierarchyTarget.value && !canUseGDrive.value) {
+        const targetFolderId = hierarchyTarget.value.folderId;
+        clearHierarchyTarget();
+        await navigateTo(`/${route.params.bucket || "org"}/${targetFolderId}`);
+      } else if (responseDestination?.route && selectedFolderId.value !== "root") {
         await navigateTo(responseDestination.route);
       }
     } else if (failedFiles.length > 0) {
@@ -399,6 +435,7 @@ const processSelection = async (selection: DirectoryUploadSelection) => {
     isUploading.value = false;
     uploadPhase.value = null;
     uploadProgress.value = {};
+    uploadMeta.value = null;
     if (fileInput.value) {
       fileInput.value.value = "";
     }
@@ -449,7 +486,7 @@ const openUploadPicker = async () => {
   }
 };
 
-const uploadFile = async (file: File) => {
+const uploadFile = async (file: File, remaining = 0) => {
   const relativePath = (file as any).customPath || file.webkitRelativePath || file.name;
   const isGDrive = canUseGDrive.value && storageTarget.value === "gdrive";
 
@@ -672,20 +709,63 @@ const uploadFile = async (file: File) => {
     }
   }
 
-  const result = await uploadFileToLocalStorage({
+  const bucketName = String(route.params.bucket || "org");
+  const baseOptions = {
     file,
-    bucket: String(route.params.bucket || "org"),
+    bucket: bucketName,
     parentId: localParentId.value,
     departmentId: selectedDestinationId.value,
-    datasetId: typeof route.query.datasetId === "string" ? route.query.datasetId : null,
+    datasetId: hierarchyTarget.value?.datasetId || (typeof route.query.datasetId === "string" ? route.query.datasetId : null),
     relativePath: targetRelativePath,
     dimensions,
+    description: uploadMeta.value?.description || null,
+    tags: uploadMeta.value?.tags || null,
+    sourceFileId: uploadMeta.value?.sourceFileId || null,
     signal: uploadProgressTracker.getAbortSignal(),
-    onProgress: (value) => {
+    onProgress: (value: number) => {
       uploadProgress.value[relativePath] = value;
       uploadProgressTracker.updateItemProgress(file.name, value);
     },
-  });
+  };
+  // Same-name and duplicate files need the user's choice (DAM_V2 behaviour).
+  const decision: { conflict: "ask" | "new_version" | "keep_both"; interactive: boolean; confirmDuplicate: boolean; heldSessionKey: string | null } = {
+    // A remembered "skip" still asks the server, which then reports the clash and the file is skipped.
+    conflict: batchDecisions.value.naming_conflict === "new_version" || batchDecisions.value.naming_conflict === "keep_both" ? batchDecisions.value.naming_conflict : "ask",
+    interactive: true,
+    confirmDuplicate: batchDecisions.value.duplicate_warning === "upload_anyway",
+    heldSessionKey: null,
+  };
+  let result: any = null;
+  let uploadRelativePath = targetRelativePath;
+  for (let round = 0; round < 4 && !result; round++) {
+    try {
+      result = await uploadFileToLocalStorage({ ...baseOptions, ...decision, relativePath: uploadRelativePath });
+    } catch (error: any) {
+      if (!(error instanceof UploadDecisionRequired)) throw error;
+      const remembered = batchDecisions.value[error.kind];
+      const choice = remembered
+        ? { action: remembered, applyToAll: true }
+        : await askUploadDecision({ kind: error.kind, fileName: uploadRelativePath.split("/").pop() || file.name, existing: error.existing, remaining, suggestedName: error.suggestedName, errors: error.errors });
+      if (choice.applyToAll) batchDecisions.value = { ...batchDecisions.value, [error.kind]: choice.action };
+      if (choice.action === "skip") {
+        if (error.sessionKey) await discardHeldUpload(bucketName, error.sessionKey, targetRelativePath);
+        uploadProgress.value[relativePath] = 100;
+        uploadProgressTracker.setItemComplete(file.name);
+        return { success: true, storage: { type: "local", skipped: true, originalName: file.name } };
+      }
+      if (error.kind === "nomenclature_warning") {
+        // Rename before sending; the server rebuilds the name from the destination.
+        if (!error.suggestedName) throw new Error(error.message);
+        const folder = uploadRelativePath.includes("/") ? uploadRelativePath.slice(0, uploadRelativePath.lastIndexOf("/") + 1) : "";
+        uploadRelativePath = `${folder}${error.suggestedName}`;
+        continue;
+      }
+      if (error.kind === "naming_conflict") decision.conflict = choice.action === "new_version" ? "new_version" : "keep_both";
+      else decision.confirmDuplicate = true;
+      decision.heldSessionKey = error.sessionKey;
+    }
+  }
+  if (!result) throw new Error("The upload could not be completed after resolving conflicts.");
   uploadedFiles.value++;
   uploadProgress.value[relativePath] = 100;
   uploadProgressTracker.setItemComplete(file.name);
@@ -727,6 +807,8 @@ defineExpose({ processFiles, processSelection });
         <option v-for="item in localDestinationItems" :key="item.value" :value="item.value">{{ item.label }}</option>
       </select>
     </div>
+
+    <p v-if="hierarchyTarget && !canUseGDrive" class="truncate text-xs text-emerald-500" :title="hierarchyTarget.label">Uploads go to {{ hierarchyTarget.label }}</p>
 
     <!-- Upload Action Buttons -->
     <div class="flex w-full items-center gap-2">

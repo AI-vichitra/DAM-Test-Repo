@@ -1,5 +1,5 @@
 import { eq, and } from "drizzle-orm";
-import { gdriveFolders } from "../database/schema";
+import { gdriveFolders, users } from "../database/schema";
 import { useDrizzle } from "./drizzle";
 import {
   GoogleOAuthRefreshError,

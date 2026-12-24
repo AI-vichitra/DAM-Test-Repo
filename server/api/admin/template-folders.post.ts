@@ -1,6 +1,7 @@
 import { ensurePath, getBucket, getFile, getOrgFeatures } from "~~/server/utils/db";
 import { getGDriveConnection, getGDriveAccessToken, ensureGDrivePath } from "~~/server/utils/gdrive";
 import { ORG_BUCKET_NAME } from "~~/shared/constants/roles";
+import { isStructureEnforced, requireStructuredDestination } from "~~/server/utils/hierarchyWorkspace";
 
 // Sub-folders created inside every client folder
 const CLIENT_SUBFOLDERS = [
@@ -57,6 +58,9 @@ export default defineEventHandler(async (event) => {
     throw createError({ status: 403, message: "Template Folders feature is not enabled for your organization." });
   }
 
+  if (await isStructureEnforced(user, orgId)) {
+    throw createError({ status: 409, message: "Template folders are replaced by the DAM structure. Create verticals, companies and projects in Governance & Admin > Structure; their datasets are created for you.", data: { status: "structure_required" } });
+  }
   const userId = (user as any).id as string;
   const orgType = (user as any).orgType || "s3";
 

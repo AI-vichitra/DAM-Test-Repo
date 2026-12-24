@@ -2,6 +2,7 @@ import { createFolderRequest, getBucket } from "~~/server/utils/db";
 import { requireFileDepartmentAccess, requireFilePermission } from "~~/server/utils/permission";
 import { ORG_BUCKET_NAME } from "~~/shared/constants/roles";
 import { requireValidFolderName } from "~~/server/utils/folderNomenclature";
+import { isStructureEnforced, requireStructuredDestination } from "~~/server/utils/hierarchyWorkspace";
 
 export default defineEventHandler(async (event) => {
   const user = await requireFilePermission(event, "canCreateFolder");
@@ -23,6 +24,7 @@ export default defineEventHandler(async (event) => {
 
   const resolvedParentId = parentId ?? "root";
   await requireFileDepartmentAccess(user, resolvedParentId);
+  await requireStructuredDestination(user, (user as any).organizationId || "org_default", resolvedParentId, "folder");
   await requireValidFolderName({
     user,
     folderName: folderName.trim(),

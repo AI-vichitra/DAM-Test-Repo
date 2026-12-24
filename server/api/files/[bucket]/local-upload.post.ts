@@ -20,6 +20,13 @@ import { resolveLocalDepartmentUploadTarget } from "~~/shared/utils/department-u
 import { enqueueIngestionJob } from "~~/server/utils/ingestionQueue";
 import { logPipelineEvent } from "~~/server/utils/auditLogger";
 import { validateDatasetUploadTarget } from "~~/server/utils/hierarchyDataset";
+import { requireStructuredDestination } from "~~/server/utils/hierarchyWorkspace";
+import { duplicateWarningError, namingConflictError, readUploadDecision } from "~~/server/utils/uploadDecision";
+import { readUploadMetadata } from "~~/server/utils/uploadMetadata";
+import { addFileVersion } from "~~/server/utils/fileVersions";
+import { logOrganizationEvent } from "~~/server/utils/organizationAudit";
+import { checkHierarchyFileName, nomenclatureWarningError } from "~~/server/utils/hierarchyNaming";
+import { assertUploadSizeAllowed } from "~~/server/utils/orgFileSettings";
 
 const normalizeRelativePath = (value: string) => {
   const normalized = value.replace(/\\/g, "/").replace(/^\/+/, "");
@@ -74,8 +81,11 @@ export default defineEventHandler(async (event) => {
   const orgId = (user as any).organizationId || "org_default";
   const query = getQuery(event);
   let parentId = String(query.parentId || "root");
-  const datasetId = String(query.datasetId || "").trim() || null;
+  let datasetId = String(query.datasetId || "").trim() || null;
+  await assertUploadSizeAllowed(orgId, Number(getHeader(event, "content-length") || 0));
   await validateDatasetUploadTarget(orgId, datasetId, parentId);
+  // DAM structure: files are added inside a dataset folder only.
+  { const structuredDatasetId = await requireStructuredDestination(user, orgId, parentId, "upload"); datasetId = datasetId || structuredDatasetId; }
   const requestedDepartmentId = String(query.departmentId || "").trim();
   let departmentId = (user as any).departmentId || null;
 
@@ -121,7 +131,13 @@ export default defineEventHandler(async (event) => {
     getGDriveRules(orgId),
     getNomenclatureForDept(orgId, departmentId),
   ]);
-  const governanceEnabled = features.nomenclature !== false && rules.enforceNomenclature;
+  // Inside a hierarchy dataset with an enforced naming rule, that rule replaces
+  // the department rules and suggests a compliant name (DAM_V2 behaviour).
+  const hierarchyNaming = await checkHierarchyFileName(orgId, parentId, fileName, datasetId);
+  if (hierarchyNaming.applies && !hierarchyNaming.valid) {
+    throw nomenclatureWarningError(fileName, hierarchyNaming);
+  }
+  const governanceEnabled = !hierarchyNaming.applies && features.nomenclature !== false && rules.enforceNomenclature;
   const configuredSegments = Array.isArray(nomenclature?.segments) ? nomenclature.segments : [];
   const initialGovernance = evaluateUploadGovernance({
     enabled: governanceEnabled,
@@ -193,6 +209,12 @@ export default defineEventHandler(async (event) => {
     await fs.unlink(tempFile).catch(() => undefined);
     throw createError({ status: 400, message: "The uploaded file content was not received." });
   }
+  try {
+    await assertUploadSizeAllowed(orgId, fileSize);
+  } catch (error) {
+    await fs.unlink(tempFile).catch(() => undefined);
+    throw error;
+  }
 
   // ── Plan deduplication & naming ──────────────────────────────────────────
   const targetDirectory = cleanPath(`${parentPath}/${relativeDirectory}`);
@@ -203,6 +225,8 @@ export default defineEventHandler(async (event) => {
       path: files.path,
       storagePath: files.storagePath,
       md5: files.md5,
+      type: files.type,
+      version: files.version,
     })
     .from(files)
     .where(and(
@@ -217,6 +241,53 @@ export default defineEventHandler(async (event) => {
     return cleanPath(parts.join("/")) === targetDirectory;
   });
   const duplicate = candidates.find((candidate) => candidate.md5 === md5) || null;
+
+  // ── Same-name / duplicate decisions (see server/utils/uploadDecision.ts) ──
+  const decision = readUploadDecision(query);
+  const uploadMeta = await readUploadMetadata(orgId, query, getHeaders(event));
+  const sameName = siblings.find((candidate) => candidate.type !== "folder" && candidate.name.toLowerCase() === fileName.toLowerCase()) || null;
+  if (sameName && decision.conflict === "ask") {
+    await fs.unlink(tempFile).catch(() => undefined);
+    throw namingConflictError(sameName);
+  }
+  if (sameName && decision.conflict === "new_version") {
+    const [target] = await useDrizzle().select().from(files).where(and(eq(files.id, sameName.id), eq(files.organizationId, orgId))).limit(1);
+    if (!target) {
+      await fs.unlink(tempFile).catch(() => undefined);
+      throw createError({ status: 404, message: "The file to version was not found." });
+    }
+    let updated;
+    try {
+      updated = await addFileVersion({ file: target, organizationId: orgId, actorId: user.id, content: { tempFile }, size: fileSize, md5, contentType, note: "Uploaded as a new version" });
+    } catch (error) {
+      await fs.unlink(tempFile).catch(() => undefined);
+      throw error;
+    }
+    await logOrganizationEvent({ organizationId: orgId, actorUserId: user.id, action: "asset_version_upload", resourceType: "file", resourceId: target.id, resourceName: target.name, details: { version: updated.version, source: "upload" } });
+    await enqueueIngestionJob({ fileId: updated.id, organizationId: user.organizationId, departmentId, blobPath: updated.storagePath || updated.path, contentType }, event);
+    return {
+      success: true,
+      file: updated,
+      storage: {
+        type: "local",
+        relativePath: updated.path,
+        physicalPath: updated.storagePath || updated.path,
+        renamed: false,
+        originalName: fileName,
+        finalName: updated.name,
+        duplicate: false,
+        duplicateOfName: null,
+        newVersion: true,
+        version: updated.version,
+        verifiedSize: fileSize,
+      },
+    };
+  }
+  if (duplicate && decision.interactive && !decision.confirmDuplicate) {
+    await fs.unlink(tempFile).catch(() => undefined);
+    throw duplicateWarningError(duplicate);
+  }
+
   const uploadPlan = planFileUpload({
     requestedName: fileName,
     existingNames: siblings.map((candidate) => candidate.name),
@@ -323,6 +394,9 @@ export default defineEventHandler(async (event) => {
       custodianId: user.id,
       departmentId,
       hierarchyDatasetId: datasetId,
+      description: uploadMeta.description,
+      tags: uploadMeta.tags,
+      sourceFileId: uploadMeta.sourceFileId,
       processingStatus: "pending_processing",
       dimensions,
       md5,
@@ -336,6 +410,7 @@ export default defineEventHandler(async (event) => {
     });
 
     const insertedFile = Array.isArray(record) ? record[0] : record;
+    await logOrganizationEvent({ organizationId: orgId, actorUserId: user.id, action: "asset_upload", resourceType: "file", resourceId: insertedFile.id, resourceName: insertedFile.name, details: { size: fileSize, renamed: uploadPlan.renamed, duplicateOfId: uploadPlan.duplicate ? uploadPlan.duplicateOfId : null } });
 
     // Log Stage 0 upload audit event
     await logPipelineEvent({

@@ -12,6 +12,7 @@ import { eq, and, isNull } from "drizzle-orm";
 import { canReviewFolderRequest } from "~~/shared/utils/folder-creation-policy";
 import { resolveFileCollision } from "~~/shared/utils/file-collision";
 import { requireValidFolderName } from "~~/server/utils/folderNomenclature";
+import { isStructureEnforced, requireStructuredDestination } from "~~/server/utils/hierarchyWorkspace";
 
 export default defineEventHandler(async (event) => {
   const user = await requireDeptHead(event);
@@ -110,6 +111,7 @@ export default defineEventHandler(async (event) => {
         folderName: finalFolderName,
         departmentId: request.departmentId,
       });
+      await requireStructuredDestination(user, request.organizationId, request.parentId || "root", "folder");
       let folderPath = `${request.bucketName}/${finalFolderName}`;
       if (request.parentId && request.parentId !== "root") {
         const parentFolder = await getFolder(request.parentId, request.organizationId);

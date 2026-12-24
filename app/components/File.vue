@@ -18,7 +18,10 @@ const emit = defineEmits(["select", "open", "delete", "dblclick"]);
 
 const { startDrag, endDrag, canDropOn, isDropTargetActive, setDropTarget, dropOnFolder, isDragging } = useAssetDragDrop();
 
-const isDraggable = computed(() => !props.file.deletedAt);
+// Structure folders stay where Structure puts them.
+const structureNodeType = computed(() => (props.file as any).hierarchyNodeType as string | undefined);
+const STRUCTURE_LABEL: Record<string, string> = { vertical: "Vertical", company: "Company", project: "Project", dataset: "Dataset" };
+const isDraggable = computed(() => !props.file.deletedAt && !structureNodeType.value);
 
 const onDragStart = (event: DragEvent) => {
   if (!isDraggable.value) return;
@@ -175,6 +178,11 @@ const handleCheckboxClick = (event: MouseEvent) => {
           >
             {{ file.name || "Untitled folder" }}
           </NuxtLink>
+          <span
+            v-if="structureNodeType"
+            class="mt-0.5 inline-block rounded bg-primary-500/10 px-1 py-px text-[9px] font-bold uppercase tracking-wide text-primary-500"
+            :title="`${STRUCTURE_LABEL[structureNodeType] || structureNodeType} folder from the DAM structure`"
+          >{{ STRUCTURE_LABEL[structureNodeType] || structureNodeType }}</span>
           <div v-else class="line-clamp-1 break-all text-xs font-bold tracking-[-0.01em]" :title="file.name">
             {{ file.name || "Untitled asset" }}
           </div>

@@ -272,6 +272,17 @@ const fileMenuItems = computed(() => {
 
   list.push(actionsGroup);
 
+  // DAM structure folders (vertical/company/project/dataset) are renamed,
+  // moved and deleted in Governance & Admin > Structure, not here.
+  const nodeType = props.file.hierarchyNodeType;
+  if (nodeType) {
+    const managedInStructure = new Set(["Rename", "Make a Copy", "Move to", "Move to Trash", "Set as Department"]);
+    if (nodeType !== "dataset") managedInStructure.add("New Subfolder");
+    return list
+      .map((group) => group.filter((item) => !managedInStructure.has(item.label)))
+      .map((group) => group.filter((item, index, arr) => item.type !== "separator" || (index > 0 && index < arr.length - 1 && arr[index + 1]?.type !== "separator")))
+      .filter((group) => group.length);
+  }
   return list;
 });
 

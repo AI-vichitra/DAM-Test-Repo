@@ -19,6 +19,7 @@ import { enqueueIngestionJob } from "~~/server/utils/ingestionQueue";
 import { logPipelineEvent } from "~~/server/utils/auditLogger";
 
 import { buildGoogleDrivePublicUrl, parseGoogleDriveFileLink } from "~~/shared/utils/google-drive-link";
+import { assertNotStructureFolders, requireStructuredDestination } from "~~/server/utils/hierarchyWorkspace";
 
 const MAX_REMOTE_FILE_BYTES = 100 * 1024 * 1024;
 
@@ -44,6 +45,7 @@ export default defineEventHandler(async (event) => {
 
   const parentId = String(body?.parentId || "root");
   await requireFileDepartmentAccess(user, parentId);
+  await requireStructuredDestination(user, orgId, parentId, "upload");
 
   let parentPath = bucket.name;
   if (parentId !== "root") {

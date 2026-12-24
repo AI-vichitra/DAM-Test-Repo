@@ -24,7 +24,8 @@
     "storage:restore": "node scripts/restore-local-storage.mjs",
     "storage:cleanup-vectors": "node scripts/cleanup-orphan-vectors.mjs",
     "verify:gcp": "node --test --test-isolation=none tests/*.test.mjs",
-    "verify:gcp:runtime": "npm run build:gcp && node --test tests/runtime/gcp-built-runtime.test.mjs"
+    "verify:gcp:runtime": "npm run build:gcp && node --test tests/runtime/gcp-built-runtime.test.mjs",
+    "test:e2e": "node tests/runtime/dam-file-management.e2e.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1075.0",

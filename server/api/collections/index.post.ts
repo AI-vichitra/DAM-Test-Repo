@@ -1,6 +1,6 @@
 import { ulid } from "ulidx";
 import { assetCollections, collectionItems, files, orgHierarchyNodes } from "~~/server/database/schema";
-import { and, eq, inArray, isNull, like } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, ne } from "drizzle-orm";
 import { verifyBucket } from "~~/server/utils/permission";
 import { useDrizzle } from "~~/server/utils/drizzle";
 import { requireFileDepartmentAccess } from "~~/server/utils/permission";
@@ -25,7 +25,7 @@ export default defineEventHandler(async (event) => {
     for (let changed = true; changed;) { changed = false; for (const node of nodes) if (node.parentId && descendants.has(node.parentId) && !descendants.has(node.id)) { descendants.add(node.id); changed = true; } }
     const datasetIds = nodes.filter((node) => node.nodeType === "dataset" && descendants.has(node.id)).map((node) => node.id);
     if (datasetIds.length) {
-      const matches = await useDrizzle().select({ id: files.id }).from(files).where(and(eq(files.organizationId, (user as any).organizationId || "org_default"), eq(files.bucketName, bucket.name), eq(files.type, "file"), isNull(files.deletedAt), inArray(files.hierarchyDatasetId, datasetIds), like(files.name, `%${name}%`)));
+      const matches = await useDrizzle().select({ id: files.id }).from(files).where(and(eq(files.organizationId, (user as any).organizationId || "org_default"), eq(files.bucketName, bucket.name), ne(files.type, "folder"), isNull(files.deletedAt), inArray(files.hierarchyDatasetId, datasetIds), like(files.name, `%${name}%`)));
       const allowed = [];
       for (const file of matches) { try { await requireFileDepartmentAccess(user, file.id); allowed.push(file.id); } catch {} }
       if (allowed.length) await useDrizzle().insert(collectionItems).values(allowed.map((fileId) => ({ id: newUlid(), collectionId: collection.id, fileId, createdAt: new Date() }))).onConflictDoNothing();

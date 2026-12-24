@@ -31,6 +31,10 @@ export const organizations = pgTable("organizations", {
     userPermissions: boolean;
     templateFolders: boolean;
   }>(),
+  // Days a trashed item is kept before it is permanently deleted (0 = keep forever).
+  trashRetentionDays: integer("trash_retention_days").default(30).notNull(),
+  // Largest single upload in bytes (default 5 GB).
+  maxUploadBytes: bigint("max_upload_bytes", { mode: "number" }).default(5 * 1024 * 1024 * 1024).notNull(),
   createdAt: createdAt,
   updatedAt: updatedAt,
 });
@@ -84,6 +88,66 @@ export const orgHierarchyNodes = pgTable(
     index("idx_org_hierarchy_gdrive_folder").on(t.gdriveFolderId),
   ],
 );
+
+// File naming template per vertical (verticalId null = organization default),
+// following DAM_V2's NomenclatureRule: {company}_{project}_{dataset}_{file_name}_v{version}.
+export const hierarchyNamingRules = pgTable("hierarchy_naming_rules", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  verticalId: text("vertical_id"),
+  template: text("template").notNull(),
+  maxDescriptionLen: integer("max_description_len").default(60).notNull(),
+  enforce: boolean("enforce").default(true).notNull(),
+  updatedBy: text("updated_by"),
+  updatedAt: updatedAt,
+}, (t) => [index("idx_hierarchy_naming_org_vertical").on(t.organizationId, t.verticalId)]);
+
+// Deleting a structure level (vertical/company/project/dataset) that holds
+// files needs a one-time code emailed to the admin (GitHub-style).
+export const structureDeleteChallenges = pgTable("structure_delete_challenges", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  userId: text("user_id").notNull(),
+  nodeId: text("node_id").notNull(),
+  codeHash: text("code_hash").notNull(),
+  attempts: integer("attempts").default(0).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true, mode: "date" }),
+  createdAt: createdAt,
+}, (t) => [index("idx_structure_delete_challenges_user").on(t.organizationId, t.userId, t.createdAt)]);
+
+// A deleted structure level: the removed node rows (snapshot) and the files
+// moved to Trash with it, so the whole level can be restored until the
+// organization's Trash retention erases the files.
+export const structureDeletions = pgTable("structure_deletions", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  rootNodeId: text("root_node_id").notNull(),
+  nodeType: text("node_type").notNull(),
+  name: text("name").notNull(),
+  path: text("path").notNull(),
+  parentId: text("parent_id"),
+  bucketName: text("bucket_name").default("org").notNull(),
+  rootFolderId: text("root_folder_id"),
+  nodesJson: text("nodes_json").notNull(),
+  fileIdsJson: text("file_ids_json").notNull(),
+  countsJson: text("counts_json").notNull(),
+  // pending | deleted | restored | purged
+  status: text("status").default("pending").notNull(),
+  deletedBy: text("deleted_by").notNull(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "date" }).notNull(),
+  restoredBy: text("restored_by"),
+  restoredAt: timestamp("restored_at", { withTimezone: true, mode: "date" }),
+}, (t) => [index("idx_structure_deletions_org_status").on(t.organizationId, t.status)]);
+
+// One-time data changes per organization (e.g. the company data set cleanup).
+export const organizationMigrations = pgTable("organization_migrations", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  name: text("name").notNull(),
+  ranAt: timestamp("ran_at", { withTimezone: true, mode: "date" }).notNull(),
+  details: text("details"),
+}, (t) => [unique().on(t.organizationId, t.name)]);
 
 export const hierarchyDatasetVocabulary = pgTable("hierarchy_dataset_vocabulary", {
   id: text("id").primaryKey(),

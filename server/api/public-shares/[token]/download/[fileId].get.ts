@@ -3,9 +3,9 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { assetCollections, assetShareLinks, collectionItems, files, gdriveFolders } from "~~/server/database/schema";
 import { localBlob } from "~~/server/utils/localBlob";
 import { useDrizzle } from "~~/server/utils/drizzle";
-import { getGDriveAccessToken, getGDriveConnection } from "~~/server/utils/gdrive";
 import { getFilesRecursive } from "~~/server/utils/db";
-import { getGDriveAccessToken, getGDriveItem, isGDriveDescendant } from "~~/server/utils/gdrive";
+import { logOrganizationEventThrottled } from "~~/server/utils/organizationAudit";
+import { getGDriveAccessToken, getGDriveConnection, getGDriveItem, isGDriveDescendant } from "~~/server/utils/gdrive";
 
 export default defineEventHandler(async (event) => {
   const token = getRouterParam(event, "token")!; const fileId = getRouterParam(event, "fileId")!;
@@ -27,6 +27,7 @@ export default defineEventHandler(async (event) => {
     const driveFile = await getGDriveItem(accessToken, fileId);
     if (driveFile.mimeType === "application/vnd.google-apps.folder") throw createError({ status: 400, message: "Folders cannot be downloaded as a single file." });
     await useDrizzle().update(assetShareLinks).set({ downloadCount: sql`${assetShareLinks.downloadCount} + 1` }).where(eq(assetShareLinks.id, link.id));
+    await logOrganizationEventThrottled({ organizationId: link.organizationId, actorUserId: null, action: "external_download", resourceType: link.resourceType, resourceId: link.resourceId, resourceName: fileId, details: { shareLinkId: link.id, fileId } }, 60 * 1000);
     const exportTypes: Record<string, { mime: string; extension: string }> = {
       "application/vnd.google-apps.document": { mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", extension: ".docx" },
       "application/vnd.google-apps.spreadsheet": { mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", extension: ".xlsx" },
@@ -55,6 +56,7 @@ export default defineEventHandler(async (event) => {
     if (!descendants.includes(fileId) || file.type === "folder") throw createError({ status: 404, message: "File is not part of this folder share." });
   }
   await useDrizzle().update(assetShareLinks).set({ downloadCount: sql`${assetShareLinks.downloadCount} + 1` }).where(eq(assetShareLinks.id, link.id));
+    await logOrganizationEventThrottled({ organizationId: link.organizationId, actorUserId: null, action: "external_download", resourceType: link.resourceType, resourceId: link.resourceId, resourceName: fileId, details: { shareLinkId: link.id, fileId } }, 60 * 1000);
   const storagePath = file.storagePath || file.path;
   if (!await localBlob().head(storagePath)) {
     if (!String(file.bucketName).startsWith("gdrive")) throw createError({ status: 404, message: "Shared file is missing from storage." });

@@ -17,7 +17,7 @@ export default defineEventHandler(async (event) => {
   )).limit(1);
   if (!row) throw createError({ status: 404, message: "Dataset vocabulary value not found." });
   const [updated] = await db.update(hierarchyDatasetVocabulary).set({ active: body.active }).where(eq(hierarchyDatasetVocabulary.id, id)).returning();
-  const foldersCreated = body.active ? await seedVocabularyFoldersForVertical(user, organizationId, row.verticalId) : 0;
+  const foldersCreated = body.active ? await seedVocabularyFoldersForVertical(user, organizationId, row.verticalId, row.value) : 0;
   await logOrganizationEvent({ organizationId, actorUserId: user.id, action: body.active ? "dataset_vocabulary_activate" : "dataset_vocabulary_deactivate", resourceType: "vertical", resourceId: row.verticalId, resourceName: row.label, details: { value: row.value, foldersCreated } });
   return { ...updated, foldersCreated };
 });

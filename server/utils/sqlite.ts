@@ -134,6 +134,30 @@ const ensureTablesExist = (db: Database.Database) => {
       UNIQUE(group_id, user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_asset_group_members_user ON asset_group_members(organization_id, user_id);
+    CREATE TABLE IF NOT EXISTS hierarchy_naming_rules (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, vertical_id TEXT,
+      template TEXT NOT NULL, max_description_len INTEGER DEFAULT 60 NOT NULL,
+      enforce INTEGER DEFAULT 1 NOT NULL, updated_by TEXT,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_hierarchy_naming_org_vertical ON hierarchy_naming_rules(organization_id, vertical_id);
+    CREATE TABLE IF NOT EXISTS structure_delete_challenges (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, user_id TEXT NOT NULL, node_id TEXT NOT NULL,
+      code_hash TEXT NOT NULL, attempts INTEGER DEFAULT 0 NOT NULL, expires_at TEXT NOT NULL, consumed_at TEXT,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_structure_delete_challenges_user ON structure_delete_challenges(organization_id, user_id, created_at);
+    CREATE TABLE IF NOT EXISTS structure_deletions (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, root_node_id TEXT NOT NULL, node_type TEXT NOT NULL,
+      name TEXT NOT NULL, path TEXT NOT NULL, parent_id TEXT, bucket_name TEXT DEFAULT 'org' NOT NULL, root_folder_id TEXT,
+      nodes_json TEXT NOT NULL, file_ids_json TEXT NOT NULL, counts_json TEXT NOT NULL, status TEXT DEFAULT 'pending' NOT NULL,
+      deleted_by TEXT NOT NULL, deleted_at TEXT NOT NULL, restored_by TEXT, restored_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_structure_deletions_org_status ON structure_deletions(organization_id, status);
+    CREATE TABLE IF NOT EXISTS organization_migrations (
+      id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, name TEXT NOT NULL, ran_at TEXT NOT NULL, details TEXT,
+      UNIQUE(organization_id, name)
+    );
   `);
 };
 
@@ -187,6 +211,8 @@ const ensureColumnsExist = (db: Database.Database) => {
       org_type: "TEXT DEFAULT 's3' NOT NULL",
       setup_complete: "INTEGER DEFAULT 0 NOT NULL",
       features: "TEXT",
+      trash_retention_days: "INTEGER DEFAULT 30 NOT NULL",
+      max_upload_bytes: "INTEGER DEFAULT 5368709120 NOT NULL",
     },
     org_departments: {
       parent_id: "TEXT",

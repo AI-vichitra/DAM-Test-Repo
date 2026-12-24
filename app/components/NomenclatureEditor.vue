@@ -44,7 +44,7 @@ const addExtension = () => {
         <p class="font-medium text-white">Enforce this format in DAM</p>
         <p class="mt-1 text-xs text-slate-400">Non-compliant uploads are rejected before storage.</p>
       </div>
-      <UToggle v-model="policy.enforceNomenclature" color="primary" />
+      <USwitch v-model="policy.enforceNomenclature" color="primary" />
     </div>
 
     <section class="space-y-3">

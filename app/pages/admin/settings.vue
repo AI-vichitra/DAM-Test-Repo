@@ -107,7 +107,58 @@ onMounted(() => {
     return;
   }
   fetchSettings();
+  fetchFileSettings();
 });
+
+// Files & Trash: retention period and maximum upload size
+const fileSettings = ref({ trashRetentionDays: 30, maxUploadMb: 5120 });
+const savingFileSettings = ref(false);
+const purgingTrash = ref(false);
+const fetchFileSettings = async () => {
+  try {
+    const data: any = await $fetch("/api/organizations/file-settings");
+    fileSettings.value = {
+      trashRetentionDays: Number(data.trashRetentionDays),
+      maxUploadMb: Math.round(Number(data.maxUploadBytes) / (1024 * 1024)),
+    };
+  } catch {
+    toast.add({ title: "Failed to load file settings", color: "error" });
+  }
+};
+const saveFileSettings = async () => {
+  savingFileSettings.value = true;
+  try {
+    await $fetch("/api/organizations/file-settings", {
+      method: "PUT",
+      body: {
+        trashRetentionDays: Number(fileSettings.value.trashRetentionDays),
+        maxUploadBytes: Math.round(Number(fileSettings.value.maxUploadMb) * 1024 * 1024),
+      },
+    });
+    toast.add({ title: "File settings saved", color: "success" });
+  } catch (e: any) {
+    toast.add({ title: e?.data?.message ?? "Could not save file settings", color: "error" });
+  } finally {
+    savingFileSettings.value = false;
+  }
+};
+const purgeExpiredTrashNow = async () => {
+  const days = Number(fileSettings.value.trashRetentionDays);
+  if (days <= 0) {
+    toast.add({ title: "Retention is off: Trash is kept until emptied by hand.", color: "neutral" });
+    return;
+  }
+  if (!confirm(`Permanently delete everything that has been in Trash for more than ${days} days? This cannot be undone.`)) return;
+  purgingTrash.value = true;
+  try {
+    const result: any = await $fetch("/api/files/org/trash-purge-expired", { method: "POST" });
+    toast.add({ title: result.purged ? `Permanently deleted ${result.purged} expired item(s)` : "Nothing in Trash is past the retention period", color: "success" });
+  } catch (e: any) {
+    toast.add({ title: e?.data?.message ?? "Could not empty expired Trash", color: "error" });
+  } finally {
+    purgingTrash.value = false;
+  }
+};
 
 // Department hierarchy management
 const newDeptName = ref("");
@@ -405,6 +456,36 @@ const roleLabelMap: Record<string, string> = {
             <p class="text-[11px] text-[var(--dam-muted)] mt-1.5">
               Type the new name and press <kbd class="px-1.5 py-0.5 rounded bg-[var(--dam-panel-raised)] border border-[var(--dam-line)] font-mono text-[10px]">Enter ↵</kbd> or click Save to update.
             </p>
+          </div>
+        </section>
+
+        <!-- Files & Trash -->
+        <section class="bg-[var(--dam-panel-solid)] border border-[var(--dam-line)] text-[var(--dam-ink)] rounded-2xl p-6 space-y-4 shadow-[var(--dam-shadow-soft)]">
+          <h2 class="text-lg font-semibold text-[var(--dam-ink)] flex items-center gap-2">
+            <Icon name="lucide:hard-drive" class="text-primary size-5" />
+            Files &amp; Trash
+          </h2>
+          <div class="grid gap-6 sm:grid-cols-2 max-w-3xl">
+            <div>
+              <label for="trash-retention" class="block text-xs font-semibold uppercase tracking-wider text-[var(--dam-muted)] mb-1.5">Keep items in Trash for (days)</label>
+              <input id="trash-retention" v-model.number="fileSettings.trashRetentionDays" type="number" min="0" max="3650" class="w-32 rounded-xl border border-[var(--dam-line)] bg-[var(--dam-panel)] px-3.5 py-2.5 text-sm font-medium text-[var(--dam-ink)] outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500" />
+              <p class="text-[11px] text-[var(--dam-muted)] mt-1.5">Older items are deleted permanently. 0 keeps them until Trash is emptied by hand.</p>
+            </div>
+            <div>
+              <label for="max-upload" class="block text-xs font-semibold uppercase tracking-wider text-[var(--dam-muted)] mb-1.5">Largest upload (MB)</label>
+              <input id="max-upload" v-model.number="fileSettings.maxUploadMb" type="number" min="1" max="51200" class="w-32 rounded-xl border border-[var(--dam-line)] bg-[var(--dam-panel)] px-3.5 py-2.5 text-sm font-medium text-[var(--dam-ink)] outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500" />
+              <p class="text-[11px] text-[var(--dam-muted)] mt-1.5">Applies to every upload and new version. 5120 MB = 5 GB.</p>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button type="button" :disabled="savingFileSettings" class="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-500 hover:bg-primary-600 text-white font-semibold text-sm shadow-md shadow-primary-500/20 transition-all disabled:opacity-50 cursor-pointer" @click="saveFileSettings">
+              <Icon :name="savingFileSettings ? 'lucide:loader' : 'lucide:save'" :class="['size-4', savingFileSettings && 'animate-spin']" />
+              <span>Save file settings</span>
+            </button>
+            <button type="button" :disabled="purgingTrash" class="flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[var(--dam-line)] hover:border-red-400 hover:text-red-500 font-semibold text-sm transition-all disabled:opacity-50 cursor-pointer" @click="purgeExpiredTrashNow">
+              <Icon :name="purgingTrash ? 'lucide:loader' : 'lucide:trash-2'" :class="['size-4', purgingTrash && 'animate-spin']" />
+              <span>Empty expired Trash now</span>
+            </button>
           </div>
         </section>
 

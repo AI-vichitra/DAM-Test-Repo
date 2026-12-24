@@ -7,6 +7,19 @@ const name = ref<string>(props.file.name);
 const submitting = ref(false);
 const submitError = ref("");
 const emit = defineEmits(["close"]);
+const route = useRoute();
+const example = ref<string | null>(null);
+// Files inside a data set show the naming rule they must follow.
+onMounted(async () => {
+  if (props.file.type === "folder" || String(route.params.bucket || "").startsWith("gdrive")) return;
+  try {
+    const res = await $fetch<{ applies: boolean; example: string | null }>("/api/nomenclature/hierarchy-preview", {
+      method: "POST",
+      body: { parentId: (props.file as any).parentId || "root", datasetId: (props.file as any).hierarchyDatasetId || null, fileName: props.file.name },
+    });
+    if (res?.applies) example.value = res.example;
+  } catch { /* no hint */ }
+});
 
 const validationError = computed(() => {
   const value = name.value.trim();
@@ -62,7 +75,7 @@ const onOpenChange = (value: boolean) => {
         icon="lucide:circle-alert"
         class="mb-4"
       />
-      <UFormField :label="`New ${file.type} name`" :error="validationError || undefined" help="Use 1-255 characters. The original file extension may be changed." class="w-full">
+      <UFormField :label="`New ${file.type} name`" :error="validationError || undefined" :help="example ? `Must follow ${example}. Change only the <name> part.` : 'Use 1-255 characters. The original file extension may be changed.'" class="w-full">
         <UInput
           v-model="name"
           class="w-full"

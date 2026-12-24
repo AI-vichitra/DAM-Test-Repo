@@ -12,8 +12,11 @@ export function useFileActions() {
   const downloading = ref(false);
   const visibleFiles = useState<IFile[]>("files", () => []);
 
-  const deleteFiles = async (fileInputs: Array<IFile | string>) => {
-    if (deleting.value) return;
+  const deleteFiles = async (fileInputs: Array<IFile | string>): Promise<boolean> => {
+    if (deleting.value || !fileInputs.length) return false;
+    // Items already in Trash are removed for good by the delete endpoint.
+    const permanent = String(route.path || "").endsWith("/trash");
+    if (permanent && import.meta.client && !window.confirm(`Permanently delete ${fileInputs.length} selected item(s)? This cannot be undone.`)) return false;
     deleting.value = true;
     try {
       const assets = fileInputs.map((input) => {
@@ -45,10 +48,11 @@ export function useFileActions() {
 
       refreshTrigger.value++;
       toast.add({
-        title: "Moved to Trash",
-        description: `${fileInputs.length} item${fileInputs.length === 1 ? "" : "s"} updated.`,
+        title: permanent ? "Permanently deleted" : "Moved to Trash",
+        description: `${fileInputs.length} item${fileInputs.length === 1 ? "" : "s"} ${permanent ? "removed for good" : "moved to Trash"}.`,
         color: "success",
       });
+      return true;
     } catch (error: any) {
       console.error("Error processing files:", error);
       toast.add({
@@ -56,6 +60,7 @@ export function useFileActions() {
         description: error?.data?.message || error?.message || "The selected files could not be updated.",
         color: "error",
       });
+      return false;
     } finally {
       deleting.value = false;
     }

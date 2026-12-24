@@ -1,7 +1,7 @@
 import { requireSuperAdmin } from "~~/server/utils/superadmin";
 import { useDrizzle } from "~~/server/utils/drizzle";
 import { organizations, users, files, gdriveFolders, orgDepartments, orgPermissions } from "~~/server/database/schema";
-import { eq, sum, count, and } from "drizzle-orm";
+import { eq, sum, count, and, ne } from "drizzle-orm";
 
 export default defineEventHandler(async (event) => {
   await requireSuperAdmin(event);
@@ -24,7 +24,7 @@ export default defineEventHandler(async (event) => {
   const [storageData] = await db
     .select({ total: sum(files.size), fileCount: count() })
     .from(files)
-    .where(and(eq(files.organizationId, orgId), eq(files.type, "file")));
+    .where(and(eq(files.organizationId, orgId), ne(files.type, "folder")));
 
   // Departments
   const departments = await db

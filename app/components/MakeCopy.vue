@@ -5,7 +5,17 @@ const props = defineProps<{
   loading: boolean;
   error: string;
 }>();
+const route = useRoute();
 const name = ref<string>("duplicate-" + props.file.name);
+const example = ref<string | null>(null);
+// Inside a data set the copy gets a name that follows its naming rule.
+onMounted(async () => {
+  try {
+    const res = await $fetch<{ suggestedName: string | null; example: string | null }>(`/api/files/${encodeURIComponent(String(route.params.bucket || "org"))}/copy-name`, { method: "POST", body: { fileId: props.file.id } });
+    if (res?.suggestedName) name.value = res.suggestedName;
+    example.value = res?.example || null;
+  } catch { /* keep the default name */ }
+});
 const emit = defineEmits(["submit"]);
 const onSubmit = () => {
   emit("submit", name.value);
@@ -28,8 +38,8 @@ const onSubmit = () => {
         icon="lucide:message-circle-warning"
         class="mb-4"
       />
-      <UFormField :label="`New ${file.type} name`" class="w-full">
-        <UInput v-model="name" class="w-full" />
+      <UFormField :label="`New ${file.type} name`" :help="example ? `Format: ${example}` : undefined" class="w-full">
+        <UInput v-model="name" class="w-full" data-testid="copy-name" />
       </UFormField>
     </template>
     <template #footer>

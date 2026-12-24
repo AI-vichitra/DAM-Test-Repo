@@ -74,3 +74,39 @@ DAM_V2/frontend/node_modules/
 DAM_V2/frontend/dist/
 DAM_V2/frontend/.vite/
 DAM_V2/docs/
+# SQLite side files (write-ahead log, shared memory, journal)
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite-journal
+
+# Local DAM file storage used by the local test database (uploaded assets and Trash)
+data/dam_local_test_files/
+
+# Rendered QA screenshots of the BRD document
+docs/brd/.qa-render-final/
+
+# One-off local debug scripts
+scratch-query.js
+fetch-finance.js
+test-getfiles.ts
+migrate_fix.cjs
+test_embed.md
+
+# Test run output
+test-results/
+playwright-report/
+coverage/
+
+# Local editor / assistant settings
+.vscode/
+.claude/settings.local.json
+
+# Internal reports and design notes, kept local only
+audit_report.md
+audit_report_full.json
+codebase_audit_report.md
+SUPABASE_SCHEMA_DESIGN_*.md
+product_strategy_and_landscape.md
+user_journey.md
+database_schema*.md
+database_schema*.sql

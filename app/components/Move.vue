@@ -15,7 +15,7 @@ const {
 } = useMove();
 
 const selectedFolder = ref<{ id: string; name: string; path?: string } | null>(null);
-const preview = ref<{ canMove: boolean; itemCount: number; targetPath: string; warnings: string[]; conflict: unknown } | null>(null);
+const preview = ref<{ canMove: boolean; itemCount: number; targetPath: string; warnings: string[]; conflict: unknown; from?: string; to?: string; renamedCount?: number; renames?: { oldName: string; newName: string }[] } | null>(null);
 const previewLoading = ref(false);
 
 watch(isMoveOpen, (open) => {
@@ -97,7 +97,18 @@ const onMove = () => {
           </div>
         </div>
         <UAlert v-if="previewLoading" title="Checking move impact…" color="neutral" variant="soft" />
-        <UAlert v-else-if="preview" :title="`${preview.itemCount} item(s) affected`" :description="preview.warnings.length ? preview.warnings.join(' ') : `Destination: ${preview.targetPath}`" :color="preview.canMove ? 'warning' : 'error'" variant="soft" />
+        <template v-else-if="preview">
+          <div v-if="preview.from" class="grid gap-1 rounded-xl border border-[var(--dam-line)] p-3 text-xs" data-testid="move-dialog-route">
+            <p><span class="text-[var(--dam-muted)]">From</span> <span class="font-semibold">{{ preview.from }}</span></p>
+            <p><span class="text-[var(--dam-muted)]">To</span> <span class="font-semibold">{{ preview.to }}</span></p>
+          </div>
+          <div v-if="preview.renamedCount" class="text-xs" data-testid="move-dialog-renames">
+            <p class="mb-1.5 text-[var(--dam-muted)]">{{ preview.renamedCount === 1 ? "This file will be renamed" : `${preview.renamedCount} files will be renamed` }} to match the new data set:</p>
+            <p v-for="rename in (preview.renames || []).slice(0, 5)" :key="rename.oldName" class="mb-1 rounded-lg bg-[var(--dam-bg)] px-2.5 py-1.5 font-mono break-all">{{ rename.oldName }} <span class="text-[var(--dam-muted)]">→</span> <span class="font-semibold">{{ rename.newName }}</span></p>
+            <p v-if="(preview.renamedCount || 0) > 5" class="text-[var(--dam-muted)]">…and {{ (preview.renamedCount || 0) - 5 }} more</p>
+          </div>
+          <UAlert v-if="preview.warnings.length || !preview.canMove" :title="`${preview.itemCount} item(s) affected`" :description="preview.warnings.join(' ')" :color="preview.canMove ? 'warning' : 'error'" variant="soft" />
+        </template>
       </div>
     </template>
 

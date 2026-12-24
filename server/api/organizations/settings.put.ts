@@ -1,9 +1,9 @@
 import { updateOrganizationSettings, getOrgFeatures } from "~~/server/utils/db";
+import { getApprovedUser } from "~~/server/utils/permission";
 
 export default defineEventHandler(async (event) => {
-  const { user } = await requireUserSession(event);
-  
-  // @ts-ignore
+  // Fresh DB user: a demoted admin's old session must not keep admin rights.
+  const user = await getApprovedUser(event);
   if (user?.role !== "admin") {
     throw createError({ status: 403, message: "Only organization administrators can modify settings." });
   }

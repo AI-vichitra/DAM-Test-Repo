@@ -4,7 +4,7 @@ import type { UserRole } from "~~/shared/constants/roles";
 import type { FilePermissionKey } from "~~/shared/utils/access-control";
 import { users, buckets, files, shared, assetShares, assetGroupMembers, collectionItems } from "~~/server/database/schema";
 import { useDrizzle } from "~~/server/utils/drizzle";
-import { and, eq, gt, isNull, or } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
 
 
 export const getFileDepartmentId = async (fileId: string, orgId: string) => {

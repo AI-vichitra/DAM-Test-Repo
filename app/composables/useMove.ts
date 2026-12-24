@@ -33,7 +33,7 @@ export function useMove() {
     const folderName = typeof target === "string" ? "" : (target?.name || target?.folderName || "");
 
     try {
-      const res = await moveAsset(moveTargetFile.value, { id: folderId, name: folderName });
+      const res = await moveAsset(moveTargetFile.value, { id: folderId, name: folderName }, { confirmed: true });
       if (res.success) {
         closeMove();
       } else if (res.message) {

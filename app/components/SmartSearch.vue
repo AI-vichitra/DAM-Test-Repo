@@ -54,17 +54,54 @@ const filteredResults = computed(() => {
   return results.value.filter((r) => r.source === activeFilter.value);
 });
 
+// ── Hierarchy / type / date filters (DAM_V2 search parity) ────────────────
+type HierarchyNode = { id: string; nodeType: string; name: string; parentId: string | null; clientGroupId?: string | null; children?: HierarchyNode[] };
+const { isAdmin } = useRole();
+const filters = ref({ verticalId: "", companyId: "", projectId: "", clientGroupId: "", type: "", dateFrom: "", dateTo: "" });
+const showFilters = ref(false);
+const hierarchyNodes = ref<HierarchyNode[]>([]);
+const clientGroups = ref<Array<{ id: string; name: string }>>([]);
+const FILE_TYPES = ["pdf", "image", "video", "audio", "word", "excel", "powerpoint", "psd", "ai", "indd", "archive", "text", "csv", "markdown"];
+const verticals = computed(() => hierarchyNodes.value.filter((n) => n.nodeType === "vertical"));
+const companies = computed(() => hierarchyNodes.value.filter((n) => n.nodeType === "company" && (!filters.value.verticalId || n.parentId === filters.value.verticalId)));
+const projects = computed(() => hierarchyNodes.value.filter((n) => n.nodeType === "project" && (!filters.value.companyId || n.parentId === filters.value.companyId)));
+const activeFilterCount = computed(() => Object.values(filters.value).filter(Boolean).length);
+const loadFilterOptions = async () => {
+  if (!isAdmin.value || hierarchyNodes.value.length) return;
+  try {
+    const [tree, groups] = await Promise.all([
+      $fetch<HierarchyNode[]>("/api/admin/hierarchy"),
+      $fetch<Array<{ id: string; name: string }>>("/api/admin/client-groups"),
+    ]);
+    const flat: HierarchyNode[] = [];
+    const visit = (list: HierarchyNode[]) => list.forEach((node) => { flat.push(node); visit(node.children || []); });
+    visit(tree || []);
+    hierarchyNodes.value = flat;
+    clientGroups.value = groups || [];
+  } catch { /* filters stay hidden if the hierarchy cannot be loaded */ }
+};
+const clearFilters = () => { filters.value = { verticalId: "", companyId: "", projectId: "", clientGroupId: "", type: "", dateFrom: "", dateTo: "" }; };
+watch(() => filters.value.verticalId, () => { filters.value.companyId = ""; filters.value.projectId = ""; });
+watch(() => filters.value.companyId, () => { filters.value.projectId = ""; });
+
 const doSearch = useDebounceFn(async (q: string) => {
-  if (!q || !q.trim()) {
+  const hasFilters = activeFilterCount.value > 0;
+  if ((!q || !q.trim()) && !hasFilters) {
     results.value = [];
     hoveredFile.value = null;
     return;
   }
   loading.value = true;
   try {
-    const data = await $fetch<SearchResult[]>("/api/search/smart", {
-      query: { q, bucket: bucketName.value, datasetId: typeof route.query.datasetId === "string" ? route.query.datasetId : undefined },
-    });
+    const datasetId = typeof route.query.datasetId === "string" ? route.query.datasetId : undefined;
+    // Filters use the metadata search; plain keywords keep the AI smart search.
+    const data = hasFilters
+      ? (await $fetch<any[]>(`/api/files/${encodeURIComponent(bucketName.value)}/search`, {
+          query: { q: q || undefined, datasetId, ...Object.fromEntries(Object.entries(filters.value).filter(([, value]) => value)) },
+        })).map((item) => ({ ...item, source: "keyword" as const }))
+      : await $fetch<SearchResult[]>("/api/search/smart", {
+          query: { q, bucket: bucketName.value, datasetId },
+        });
     results.value = data || [];
     hoveredFile.value = results.value[0] || null;
   } catch (e) {
@@ -75,15 +112,19 @@ const doSearch = useDebounceFn(async (q: string) => {
 }, 300);
 
 watch(searchTerm, (val) => doSearch(val));
+watch(filters, () => doSearch(searchTerm.value), { deep: true });
 
 watch(open, (val) => {
   if (val) {
+    loadFilterOptions();
     nextTick(() => inputRef.value?.focus());
   } else {
     searchTerm.value = "";
     results.value = [];
     hoveredFile.value = null;
     activeFilter.value = "all";
+    clearFilters();
+    showFilters.value = false;
   }
 });
 
@@ -250,6 +291,41 @@ const formatDate = (d?: string) => {
               >
                 <Icon name="lucide:x" class="size-4" />
               </button>
+            </div>
+          </div>
+
+          <!-- Filters -->
+          <div v-if="isAdmin && hierarchyNodes.length" class="shrink-0 border-b border-[var(--dam-line)] bg-[var(--dam-panel)] px-4 py-2 sm:px-5">
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" class="flex items-center gap-1.5 text-xs font-semibold text-[var(--dam-muted)] hover:text-[var(--dam-ink)]" @click="showFilters = !showFilters">
+                <Icon name="lucide:sliders-horizontal" class="size-3.5" />
+                Filters<span v-if="activeFilterCount"> ({{ activeFilterCount }})</span>
+              </button>
+              <button v-if="activeFilterCount" type="button" class="text-xs text-primary-500 hover:underline" @click="clearFilters">Clear</button>
+            </div>
+            <div v-if="showFilters" class="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4 lg:grid-cols-7">
+              <select v-model="filters.verticalId" class="rounded-lg border border-[var(--dam-line)] bg-[var(--dam-bg)] px-2 py-1.5 text-xs" aria-label="Vertical">
+                <option value="">All verticals</option>
+                <option v-for="node in verticals" :key="node.id" :value="node.id">{{ node.name }}</option>
+              </select>
+              <select v-model="filters.companyId" class="rounded-lg border border-[var(--dam-line)] bg-[var(--dam-bg)] px-2 py-1.5 text-xs" aria-label="Company">
+                <option value="">All companies</option>
+                <option v-for="node in companies" :key="node.id" :value="node.id">{{ node.name }}</option>
+              </select>
+              <select v-model="filters.projectId" class="rounded-lg border border-[var(--dam-line)] bg-[var(--dam-bg)] px-2 py-1.5 text-xs" aria-label="Project" :disabled="!projects.length">
+                <option value="">All projects</option>
+                <option v-for="node in projects" :key="node.id" :value="node.id">{{ node.name }}</option>
+              </select>
+              <select v-model="filters.clientGroupId" class="rounded-lg border border-[var(--dam-line)] bg-[var(--dam-bg)] px-2 py-1.5 text-xs" aria-label="Client group">
+                <option value="">All client groups</option>
+                <option v-for="group in clientGroups" :key="group.id" :value="group.id">{{ group.name }}</option>
+              </select>
+              <select v-model="filters.type" class="rounded-lg border border-[var(--dam-line)] bg-[var(--dam-bg)] px-2 py-1.5 text-xs" aria-label="File type">
+                <option value="">All types</option>
+                <option v-for="type in FILE_TYPES" :key="type" :value="type">{{ type }}</option>
+              </select>
+              <input v-model="filters.dateFrom" type="date" class="rounded-lg border border-[var(--dam-line)] bg-[var(--dam-bg)] px-2 py-1.5 text-xs" aria-label="Uploaded from">
+              <input v-model="filters.dateTo" type="date" class="rounded-lg border border-[var(--dam-line)] bg-[var(--dam-bg)] px-2 py-1.5 text-xs" aria-label="Uploaded to">
             </div>
           </div>
 

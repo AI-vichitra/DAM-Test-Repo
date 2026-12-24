@@ -26,7 +26,8 @@ export default defineEventHandler(async (event) => {
     eq(hierarchyDatasetVocabulary.organizationId, organizationId), eq(hierarchyDatasetVocabulary.verticalId, verticalId),
   )).orderBy(desc(hierarchyDatasetVocabulary.sortOrder)).limit(1);
   const [created] = await db.insert(hierarchyDatasetVocabulary).values({ id: ulid(), organizationId, verticalId, value, label, active: true, sortOrder: (last?.sortOrder ?? -1) + 1, createdAt: new Date() }).returning();
-  const foldersCreated = await seedVocabularyFoldersForVertical(user, organizationId, verticalId);
+  // Only this new entry, and only in projects (companies get it as a suggestion).
+  const foldersCreated = await seedVocabularyFoldersForVertical(user, organizationId, verticalId, value);
   await logOrganizationEvent({ organizationId, actorUserId: user.id, action: "dataset_vocabulary_add", resourceType: "vertical", resourceId: verticalId, resourceName: label, details: { value, foldersCreated } });
   return { ...created, foldersCreated };
 });

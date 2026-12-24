@@ -4,6 +4,8 @@ import { useDrizzle } from "~~/server/utils/drizzle";
 import { ensureFile, getAllUsers, getFile, getFilesRecursive, getFolder, getItemById, getUser } from "~~/server/utils/db";
 import { requireFileDepartmentAccess, verifyBucket } from "~~/server/utils/permission";
 import { resolveDatasetIdForFolder } from "~~/server/utils/hierarchyDataset";
+import { planMoveRenames, readablePath } from "~~/server/utils/moveNaming";
+import { assertNotStructureFolders, requireStructuredDestination } from "~~/server/utils/hierarchyWorkspace";
 
 export default defineEventHandler(async (event) => {
   const { bucket, user } = await verifyBucket(event, "canRename");
@@ -22,10 +24,23 @@ export default defineEventHandler(async (event) => {
     throw createError({ status: 400, message: "Destination must be an active folder." });
   }
 
+  // The same structure rules as the move itself, so the dialog never offers a move that will fail.
+  let blocked: string | null = null;
+  try {
+    await assertNotStructureFolders(user, organizationId, [body.fileId], "move");
+    await requireStructuredDestination(user, organizationId, body.parentId, "move");
+  } catch (error: any) {
+    blocked = error?.data?.message || error?.message || "This item cannot be moved here.";
+  }
+
   const affectedIds = await getFilesRecursive(bucket.name, [body.fileId], organizationId);
   const cycle = source.type === "folder" && affectedIds.includes(body.parentId);
-  const targetPath = destination?.path ? `${destination.path}/${source.name}` : `${bucket.name}/${source.name}`;
-  const conflict = await getFile(bucket.name, targetPath, undefined, organizationId);
+  const renames = cycle || blocked ? [] : await planMoveRenames(organizationId, bucket.name, source as any, body.parentId);
+  const finalName = renames.find((rename) => rename.id === source.id)?.newName || source.name;
+  const targetPath = destination?.path ? `${destination.path}/${finalName}` : `${bucket.name}/${finalName}`;
+  const found = await getFile(bucket.name, targetPath, undefined, organizationId);
+  const conflict = found && found.id !== source.id ? found : null;
+  const sourceParent = source.parentId && source.parentId !== "root" ? await getFolder(source.parentId, organizationId) : null;
   const targetDatasetId = await resolveDatasetIdForFolder(organizationId, body.parentId);
   const rows = affectedIds.length ? await useDrizzle().select({ id: files.id, hierarchyDatasetId: files.hierarchyDatasetId })
     .from(files).where(and(eq(files.organizationId, organizationId), isNull(files.deletedAt))) : [];
@@ -38,14 +53,20 @@ export default defineEventHandler(async (event) => {
   const gainingUsers = activeUsers.filter((member: any) => !hasAccess(member, sourceDepartmentId) && hasAccess(member, targetDepartmentId));
   const losingUsers = activeUsers.filter((member: any) => hasAccess(member, sourceDepartmentId) && !hasAccess(member, targetDepartmentId));
   const warnings = [
+    ...(blocked ? [blocked] : []),
     ...(cycle ? ["A folder cannot be moved inside itself or one of its descendants."] : []),
-    ...(conflict ? [`An item named “${source.name}” already exists at the destination.`] : []),
-    ...(datasetChanges ? [`${datasetChanges} item(s) will change dataset scope when moved.`] : []),
+    ...(conflict ? [`An item named “${finalName}” already exists at the destination.`] : []),
+    ...(datasetChanges ? [`${datasetChanges === 1 ? "1 item moves" : `${datasetChanges} items move`} into another data set.`] : []),
   ];
   if (gainingUsers.length || losingUsers.length) warnings.push(`${gainingUsers.length} user(s) would gain and ${losingUsers.length} user(s) would lose department access.`);
   return {
-    canMove: !cycle && !conflict,
+    canMove: !blocked && !cycle && !conflict,
     targetPath,
+    from: readablePath(sourceParent?.path),
+    to: readablePath(destination?.path),
+    finalName,
+    renamedCount: renames.length,
+    renames: renames.slice(0, 20).map(({ oldName, newName }) => ({ oldName, newName })),
     itemCount: affectedIds.length,
     conflict: conflict ? { id: conflict.id, name: conflict.name } : null,
     datasetChanges,

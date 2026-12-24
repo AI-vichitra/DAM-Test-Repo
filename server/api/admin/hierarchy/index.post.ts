@@ -37,8 +37,9 @@ export default defineEventHandler(async (event) => {
     createdAt: now, updatedAt: now,
   }).returning();
   if (nodeType === "vertical") await ensureHierarchyDatasetVocabulary(orgId, created.id);
-  if (nodeType === "company" || nodeType === "project") {
-    const verticalId = nodeType === "company" ? parentId! : (await useDrizzle().select({ parentId: orgHierarchyNodes.parentId }).from(orgHierarchyNodes).where(eq(orgHierarchyNodes.id, parentId!)).limit(1))[0]?.parentId;
+  // Projects get the standard data sets; companies are offered them as suggestions.
+  if (nodeType === "project") {
+    const verticalId = (await useDrizzle().select({ parentId: orgHierarchyNodes.parentId }).from(orgHierarchyNodes).where(eq(orgHierarchyNodes.id, parentId!)).limit(1))[0]?.parentId;
     if (verticalId) await ensureDatasetFolderForContainer(user, orgId, verticalId, created);
   }
   if (nodeType === "dataset") await refreshHierarchyDatasetAssignments(orgId);

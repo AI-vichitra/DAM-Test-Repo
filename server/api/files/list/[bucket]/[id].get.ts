@@ -3,9 +3,10 @@ import { requireFileViewAccess, verifyBucket } from "~~/server/utils/permission"
 import { getVisibility } from "~~/shared/utils/helper";
 import { useDrizzle } from "~~/server/utils/drizzle";
 import { files } from "~~/server/database/schema";
-import { eq, isNull, and, or, like, sql } from "drizzle-orm";
+import { eq, isNull, and, or, like, sql, inArray } from "drizzle-orm";
 import { processFileDuplicates } from "~~/shared/utils/file-collision";
 import { isRagArtifactName } from "~~/shared/utils/rag-artifact";
+import { ensureHierarchyWorkspace, getHierarchyFolderMap } from "~~/server/utils/hierarchyWorkspace";
 
 export default defineEventHandler(async (event) => {
   const { user } = await verifyBucket(event, "canView");
@@ -75,6 +76,11 @@ export default defineEventHandler(async (event) => {
       .catch(() => {});
   }
 
+  // DAM structure: make sure every vertical/company/project/dataset has its
+  // folder before the workspace root is listed (throttled per organization).
+  if (id === "root") await ensureHierarchyWorkspace(user, user.organizationId || "org_default");
+  const { byFolderId: structureFolders } = await getHierarchyFolderMap(user.organizationId || "org_default");
+
   let breadcrumb: FolderBreadcrumb[] = [];
   if (id !== "root") {
     // @ts-ignore
@@ -87,10 +93,14 @@ export default defineEventHandler(async (event) => {
   const fileResults = await getFiles(event, user.id);
   const data = (fileResults?.data || [])
     .filter((file) => file.assetMetadata?.source !== "rag" && !isRagArtifactName(file.name || ""))
-    .map((file) => ({
-      ...file,
-      visibility: getVisibility(breadcrumb, file.visibility),
-    }));
+    .map((file) => {
+      const node = file.type === "folder" ? structureFolders.get(file.id) : undefined;
+      return {
+        ...file,
+        visibility: getVisibility(breadcrumb, file.visibility),
+        ...(node ? { hierarchyNodeType: node.nodeType, hierarchyNodeId: node.id } : {}),
+      };
+    });
   const query = getQuery(event);
   const processedData = processFileDuplicates(data, query.sortBy as string || "createdAt", query.order as string || "desc");
   return { data: processedData, nextPage: fileResults?.nextPage ?? null };

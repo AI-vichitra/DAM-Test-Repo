@@ -13,12 +13,19 @@ import { evaluateUploadGovernance } from "~~/shared/utils/file-nomenclature";
 import { files } from "~~/server/database/schema";
 import { useDrizzle } from "~~/server/utils/drizzle";
 import { and, eq, isNull } from "drizzle-orm";
+import { duplicateWarningError, namingConflictError, readUploadDecision } from "~~/server/utils/uploadDecision";
+import { readUploadMetadata } from "~~/server/utils/uploadMetadata";
+import { addFileVersion } from "~~/server/utils/fileVersions";
+import { logOrganizationEvent } from "~~/server/utils/organizationAudit";
+import { checkHierarchyFileName, nomenclatureWarningError } from "~~/server/utils/hierarchyNaming";
+import { assertUploadSizeAllowed } from "~~/server/utils/orgFileSettings";
 import { planFileUpload } from "~~/shared/utils/file-collision";
 import { requireValidFolderPath } from "~~/server/utils/folderNomenclature";
 import { resolveLocalDepartmentUploadTarget } from "~~/shared/utils/department-upload";
 import { enqueueIngestionJob } from "~~/server/utils/ingestionQueue";
 import { logPipelineEvent } from "~~/server/utils/auditLogger";
 import { validateDatasetUploadTarget } from "~~/server/utils/hierarchyDataset";
+import { requireStructuredDestination } from "~~/server/utils/hierarchyWorkspace";
 
 const normalizeRelativePath = (value: string) => {
   const normalized = value.replace(/\\/g, "/").replace(/^\/+/, "");
@@ -101,8 +108,10 @@ export default defineEventHandler(async (event) => {
   }
 
   let parentId = String(query.parentId || headers["x-parent-id"] || "root");
-  const datasetId = String(query.datasetId || headers["x-dataset-id"] || "").trim() || null;
+  let datasetId = String(query.datasetId || headers["x-dataset-id"] || "").trim() || null;
   await validateDatasetUploadTarget(orgId, datasetId, parentId);
+  // DAM structure: files are added inside a dataset folder only.
+  if (query.discard !== "1") { const structuredDatasetId = await requireStructuredDestination(user, orgId, parentId, "upload"); datasetId = datasetId || structuredDatasetId; }
   const requestedDepartmentId = String(query.departmentId || headers["x-department-id"] || "").trim();
   let departmentId = (user as any).departmentId || null;
 
@@ -127,9 +136,42 @@ export default defineEventHandler(async (event) => {
   const relativePath = normalizeRelativePath(relativePathRaw);
   const fileName = relativePath.split("/").pop()!;
 
+  // Naming rules apply to large files too (previously skipped for chunked uploads).
+  // Checked on every request so a bad name fails on the first chunk.
+  if (query.discard !== "1") {
+    await assertUploadSizeAllowed(orgId, totalSize);
+    const relativeDirectory = relativePath.split("/").slice(0, -1).join("/");
+    await requireValidFolderPath({ user, relativePath: relativeDirectory, departmentId });
+    const hierarchyNaming = await checkHierarchyFileName(orgId, parentId, fileName, datasetId);
+    if (hierarchyNaming.applies && !hierarchyNaming.valid) throw nomenclatureWarningError(fileName, hierarchyNaming);
+    if (!hierarchyNaming.applies) {
+      const [features, rules, nomenclature] = await Promise.all([getOrgFeatures(orgId), getGDriveRules(orgId), getNomenclatureForDept(orgId, departmentId)]);
+      const governance = evaluateUploadGovernance({
+        enabled: features.nomenclature !== false && rules.enforceNomenclature,
+        filename: fileName,
+        segments: (Array.isArray(nomenclature?.segments) ? nomenclature.segments : []) as any[],
+        allowedExtensions: nomenclature?.allowedExtensions,
+      });
+      if (!governance.valid) throw createError({ status: 422, message: `${fileName}: ${governance.message}` });
+    }
+  }
+
   const storageRoot = getLocalDamStorageRoot();
   const tempDir = join(storageRoot, ".tmp_uploads");
   const tempFile = join(tempDir, `chunk_${sessionKey}_${fileName}`);
+  const decision = readUploadDecision(query, headers);
+  const uploadMeta = await readUploadMetadata(orgId, query, headers);
+
+  // The upload screen discards a held upload when the user chooses "Skip".
+  if (query.discard === "1") {
+    await fs.unlink(tempFile).catch(() => undefined);
+    return { success: true, done: true, discarded: true, sessionKey };
+  }
+  // A held upload (after a 409) is committed with an empty final request.
+  if (isFinalChunk && query.commit === "1") {
+    const held = await fs.stat(tempFile).catch(() => null);
+    if (!held) throw createError({ status: 410, message: "This upload is no longer held on the server. Please upload the file again." });
+  }
 
   try {
     let rawBuf: Buffer | null = null;
@@ -199,6 +241,8 @@ export default defineEventHandler(async (event) => {
       path: files.path,
       storagePath: files.storagePath,
       md5: files.md5,
+      type: files.type,
+      version: files.version,
     })
     .from(files)
     .where(and(eq(files.bucketName, bucket.name), eq(files.organizationId, user.organizationId), isNull(files.deletedAt)));
@@ -209,6 +253,42 @@ export default defineEventHandler(async (event) => {
     return cleanPath(parts.join("/")) === targetDirectory;
   });
   const duplicate = candidates.find((candidate) => candidate.md5 === md5) || null;
+
+  // ── Same-name / duplicate decisions. On a 409 the assembled file is kept so
+  // the client can commit its choice without uploading the bytes again.
+  const sameName = siblings.find((candidate) => candidate.type !== "folder" && candidate.name.toLowerCase() === fileName.toLowerCase()) || null;
+  if (sameName && decision.conflict === "ask") {
+    throw namingConflictError(sameName, { sessionKey, held: true });
+  }
+  if (sameName && decision.conflict === "new_version") {
+    const [target] = await useDrizzle().select().from(files).where(and(eq(files.id, sameName.id), eq(files.organizationId, orgId))).limit(1);
+    if (!target) throw createError({ status: 404, message: "The file to version was not found." });
+    const updated = await addFileVersion({ file: target, organizationId: orgId, actorId: user.id, content: { tempFile }, size: fileSize, md5, contentType, note: "Uploaded as a new version" });
+    await logOrganizationEvent({ organizationId: orgId, actorUserId: user.id, action: "asset_version_upload", resourceType: "file", resourceId: target.id, resourceName: target.name, details: { version: updated.version, source: "upload" } });
+    await enqueueIngestionJob({ fileId: updated.id, organizationId: user.organizationId, departmentId, blobPath: updated.storagePath || updated.path, contentType }, event);
+    return {
+      success: true,
+      done: true,
+      file: updated,
+      storage: {
+        type: "local",
+        relativePath: updated.path,
+        physicalPath: updated.storagePath || updated.path,
+        renamed: false,
+        originalName: fileName,
+        finalName: updated.name,
+        duplicate: false,
+        duplicateOfName: null,
+        newVersion: true,
+        version: updated.version,
+        verifiedSize: fileSize,
+      },
+    };
+  }
+  if (duplicate && decision.interactive && !decision.confirmDuplicate) {
+    throw duplicateWarningError(duplicate, { sessionKey, held: true });
+  }
+
   const uploadPlan = planFileUpload({
     requestedName: fileName,
     existingNames: siblings.map((candidate) => candidate.name),
@@ -291,6 +371,9 @@ export default defineEventHandler(async (event) => {
       userId: user.id,
       departmentId,
       hierarchyDatasetId: datasetId,
+      description: uploadMeta.description,
+      tags: uploadMeta.tags,
+      sourceFileId: uploadMeta.sourceFileId,
       processingStatus: "pending_processing",
       dimensions,
       md5,
@@ -306,6 +389,7 @@ export default defineEventHandler(async (event) => {
     });
 
     const insertedFile = Array.isArray(record) ? record[0] : record;
+    await logOrganizationEvent({ organizationId: orgId, actorUserId: user.id, action: "asset_upload", resourceType: "file", resourceId: insertedFile.id, resourceName: insertedFile.name, details: { size: fileSize, renamed: uploadPlan.renamed, duplicateOfId: uploadPlan.duplicate ? uploadPlan.duplicateOfId : null } });
 
     await logPipelineEvent({
       organizationId: user.organizationId,
